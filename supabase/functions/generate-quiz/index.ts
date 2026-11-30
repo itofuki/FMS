@@ -116,17 +116,20 @@ serve(async (req) => {
     try {
       parsed = JSON.parse(result.response.text());
     } catch {
-      return json({ error: "AI の返事を読み取れませんでした。もう一度試してください" }, 502);
+      return json({ error: "AI の返事を読み取れませんでした。もう一度試してください", detail: result.response.text().slice(0, 300) }, 502);
     }
     const questions = normalizeQuizDrafts(parsed, count);
     if (questions.length === 0) return json({ error: "写真から問題を作れませんでした。文字がはっきり写った写真で試してください" }, 422);
     return json({ questions });
   } catch (e) {
-    console.error("generate-quiz:", e instanceof Error ? e.message : e);
+    const message = e instanceof Error ? e.message : String(e);
+    console.error("generate-quiz:", message);
+    // 原因を画面に出す（呼べるのは管理者だけ。Gemini のエラー文にキーは含まれない）
+    const detail = `${geminiModel}: ${message}`.slice(0, 400);
     // 無料枠の上限（429）は、時間をおくか AI アプリで作ってもらう
     if ((e as { status?: number }).status === 429) {
-      return json({ error: "無料で使える回数の上限に達しました。しばらくしてから試すか、「AI アプリで作る」を使ってください", code: "QUOTA" }, 429);
+      return json({ error: "無料で使える回数の上限に達しました。しばらくしてから試すか、「AI アプリで作る」を使ってください", code: "QUOTA", detail }, 429);
     }
-    return json({ error: "問題を作れませんでした（AI の呼び出しに失敗）。しばらくしてからもう一度試すか、「AI アプリで作る」を使ってください" }, 502);
+    return json({ error: "問題を作れませんでした（AI の呼び出しに失敗）。しばらくしてからもう一度試すか、「AI アプリで作る」を使ってください", detail }, 502);
   }
 });

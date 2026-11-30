@@ -66,15 +66,16 @@ const fromDraft = (d: Draft): QuizDraft | null => normalizeQuizDraft({
 });
 
 /** Edge Function のエラーから、表示する文と種類（NOT_CONFIGURED・QUOTA など）を取り出す */
-async function errorOf(error: unknown): Promise<{ message: string; code: string | null }> {
+async function errorOf(error: unknown): Promise<{ message: string; code: string | null; detail: string | null }> {
   const ctx = (error as { context?: Response }).context;
   if (ctx && typeof ctx.json === 'function') {
     try {
       const body = await ctx.json();
-      if (body?.error) return { message: String(body.error), code: body.code ?? null };
+      if (body?.error) return { message: String(body.error), code: body.code ?? null, detail: body.detail ?? null };
     } catch { /* 下の文にする */ }
   }
-  return { message: '問題を作れませんでした。通信を確かめて、もう一度試してください。', code: null };
+  const status = ctx?.status ? `HTTP ${ctx.status}` : null;
+  return { message: '問題を作れませんでした。通信を確かめて、もう一度試してください。', code: null, detail: status ?? (error instanceof Error ? error.message : null) };
 }
 
 export default function QuizFromPhotos({ subjects, userId, onSaved }: {
@@ -119,8 +120,9 @@ export default function QuizFromPhotos({ subjects, userId, onSaved }: {
         body: { images, subjectName, count: Number(count), type: kind, note },
       });
       if (error) {
-        const { message, code } = await errorOf(error);
-        toast.error(message);
+        const { message, code, detail } = await errorOf(error);
+        // 原因（AI からのエラーの文など）も出す。長いので消えないようにして、閉じるまで読めるように
+        toast.error(message, detail ? { description: `原因: ${detail}`, duration: Infinity, closeButton: true } : undefined);
         // FMS で作れない（設定がまだ・無料の上限）ときは、AI アプリで作る方法に切り替える
         if (code === 'NOT_CONFIGURED' || code === 'QUOTA') setMode('app');
         return;
