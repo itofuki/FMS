@@ -96,14 +96,14 @@ function NoticeBar({ tone, title, description, action }: { tone: keyof typeof NO
   );
 }
 
-// グループの色。よく使われる信号の配色（赤 = 危ない・橙 = 注意・黄 = 気をつける・緑 = 安全）で、
-// 期限切れ = 赤、24時間以内 = 橙、1週間以内 = 黄、それ以降 = 緑。完了は締切の危なさと関係ないので灰色
+// グループの色。締切が近いほど暖かい色（危ない）、遠いほど寒い色（まだ安全）。緑は「完了」に使う
+//   期限切れ = 赤、24時間以内 = 橙、1週間以内 = 黄、それ以降 = 青（余裕あり）、完了 = 緑
 const GROUP_STYLE: Record<AssignmentGroupKey, { bar: string }> = {
   overdue: { bar: 'bg-red-500' },
   today: { bar: 'bg-orange-500' },
   week: { bar: 'bg-amber-400' },
-  later: { bar: 'bg-green-500' },
-  done: { bar: 'bg-fg-subtle' },
+  later: { bar: 'bg-sky-500' },
+  done: { bar: 'bg-emerald-500' },
 };
 
 // 進み具合バーの並び（完了したものは除いて、まだの課題だけ）
@@ -501,8 +501,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
   const summaryKeys: AssignmentGroupKey[] = summaryDone ? ['done'] : SUMMARY_ORDER;
   const summaryTotal = summaryDone ? groupCounts.done : pendingTotal;
   const summaryLabel = summaryDone ? '完了' : '未完了';
-  // 完了だけを出すときは、バーを緑（済んだ）にする
-  const summaryBar = (key: AssignmentGroupKey) => (summaryDone ? 'bg-up' : GROUP_STYLE[key].bar);
+  const summaryBar = (key: AssignmentGroupKey) => GROUP_STYLE[key].bar;
   // 絞り込んだ一覧（区切りはそのまま、範囲に入る課題だけ残す）
   const rangeCounts = Object.fromEntries(
     DEADLINE_RANGES.map(r => [r, unifiedAssignments.filter(a => inDeadlineRange(a, r, nowTick)).length]),

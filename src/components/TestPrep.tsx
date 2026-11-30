@@ -1,6 +1,6 @@
 /* src/components/TestPrep.tsx */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { dbErrorText } from '../lib/dbError';
 import { supabase } from '../lib/supabaseClient';
 import ChapterFrame, { CENTER_PANEL, LIST_GROUP, LIST_GROUP_HEADING, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
@@ -10,6 +10,8 @@ import { Textarea, TextInput, Select, SegmentedControl, Radio, Button, Group, Fi
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useUserProfile } from '../hooks/useUserProfile';
 import { toast } from 'sonner';
+// 写真から問題を作る（管理者モードで開いたときだけ読み込む）
+const QuizFromPhotos = lazy(() => import('./QuizFromPhotos'));
 
 type Subject = { id: number; name: string };
 
@@ -404,6 +406,16 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
 
           {isAdminMode && userRole === 'admin' ? (
             <div className="flex flex-col gap-6">
+              {/* 写真から問題を作る（AI が下書きを作り、確かめてから保存） */}
+              {!editingId && (
+                <Suspense fallback={null}>
+                  <QuizFromPhotos
+                    subjects={subject}
+                    userId={currentUser?.id ?? null}
+                    onSaved={() => queryClient.invalidateQueries({ queryKey: ['quizQuestions'] })}
+                  />
+                </Suspense>
+              )}
               {/* 問題追加・編集フォーム */}
               <div className={`bg-surface-2/50 p-5 rounded-xl transition-all duration-300 ring-accent border border-line ${editingId ? 'ring-2 shadow-lg' : ''}`}>
                 <div className="flex items-center justify-between mb-3">

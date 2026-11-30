@@ -455,3 +455,10 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/lms-login/deno.json"
 entrypoint = "./functions/lms-login/index.ts"
+
+[functions.generate-quiz]
+enabled = true
+# 管理者だけが呼ぶ（関数の中でも is_admin() で確かめる）
+verify_jwt = true
+import_map = "./functions/generate-quiz/deno.json"
+entrypoint = "./functions/generate-quiz/index.ts"
