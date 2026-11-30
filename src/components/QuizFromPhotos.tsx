@@ -9,15 +9,15 @@
  *   3. 「n問を保存」で、テスト対策の問題（quiz_questions）に追加する（全員に出る）
  */
 import { useRef, useState } from 'react';
-import { Select, SegmentedControl, Textarea, TextInput, Radio, Button, Checkbox } from '@mantine/core';
+import { Select, SegmentedControl, Textarea, TextInput, NumberInput, Radio, Button, Checkbox } from '@mantine/core';
 import { FiCamera, FiClipboard, FiCopy, FiPlus, FiTrash2, FiX, FiZap } from 'react-icons/fi';
 import { toast } from 'sonner';
 import { supabase } from '../lib/supabaseClient';
 import { dbErrorText } from '../lib/dbError';
-import { buildQuizPrompt, normalizeQuizDraft, normalizeQuizDrafts, parsePastedQuiz, type QuizDraft } from '../../supabase/functions/_shared/quizDraft';
+import { buildQuizPrompt, normalizeQuizDraft, normalizeQuizDrafts, parsePastedQuiz, QUIZ_MAX_COUNT, type QuizCount, type QuizDraft } from '../../supabase/functions/_shared/quizDraft';
 
 type QuestionSet = 'past_exam' | 'predicted';
-type Kind = 'mixed' | 'multiple_choice' | 'free_response';
+type Kind = 'mixed' | 'multiple_choice' | 'fill_blank' | 'free_response';
 
 const MAX_PHOTOS = 6;
 // 送る前に縮める大きさ（長い辺）。文字が読める程度に保つ
@@ -87,7 +87,10 @@ export default function QuizFromPhotos({ subjects, userId, onSaved }: {
   const [subjectId, setSubjectId] = useState<string | null>(null);
   const [questionSet, setQuestionSet] = useState<QuestionSet>('predicted');
   const [kind, setKind] = useState<Kind>('mixed');
-  const [count, setCount] = useState('10');
+  // 問題数（1〜20）。「写真の問題の数に合わせる」なら、写真の練習問題と同じ数だけ作る
+  const [count, setCount] = useState(10);
+  const [countAuto, setCountAuto] = useState(false);
+  const requestCount: QuizCount = countAuto ? 'auto' : count;
   const [note, setNote] = useState('');
   // 作り方: FMS で作る（無料の Gemini キー） / AI アプリで作って貼り付ける
   const [mode, setMode] = useState<'fms' | 'app'>('fms');
@@ -117,7 +120,7 @@ export default function QuizFromPhotos({ subjects, userId, onSaved }: {
     try {
       const images = await Promise.all(photos.map(async (p) => ({ data: await toJpegBase64(p.file), mimeType: 'image/jpeg' })));
       const { data, error } = await supabase.functions.invoke('generate-quiz', {
-        body: { images, subjectName, count: Number(count), type: kind, note },
+        body: { images, subjectName, count: requestCount, type: kind, note },
       });
       if (error) {
         const { message, code, detail } = await errorOf(error);
@@ -140,7 +143,7 @@ export default function QuizFromPhotos({ subjects, userId, onSaved }: {
 
   // AI アプリに送る文（科目・形式・問題数・希望を入れたもの）
   const chatPrompt = () => buildQuizPrompt({
-    subjectName, count: Number(count), kind, note, forChat: true,
+    subjectName, count: requestCount, kind, note, forChat: true,
   });
   const copyPrompt = async () => {
     try {
@@ -202,12 +205,16 @@ export default function QuizFromPhotos({ subjects, userId, onSaved }: {
         <div>
           <label className="block text-sm font-medium text-fg-muted mb-1">形式</label>
           <SegmentedControl fullWidth color="brand" value={kind} onChange={(v) => setKind(v as Kind)}
-            data={[{ label: 'おまかせ', value: 'mixed' }, { label: '4択', value: 'multiple_choice' }, { label: '自由記述', value: 'free_response' }]} />
+            data={[{ label: 'おまかせ', value: 'mixed' }, { label: '4択', value: 'multiple_choice' }, { label: '穴埋め', value: 'fill_blank' }, { label: '記述', value: 'free_response' }]} />
         </div>
         <div>
           <label className="block text-sm font-medium text-fg-muted mb-1">問題数</label>
-          <SegmentedControl fullWidth color="brand" value={count} onChange={setCount}
-            data={['5', '10', '15', '20'].map((n) => ({ label: `${n}問`, value: n }))} />
+          <div className="flex items-center gap-3 min-h-9">
+            <NumberInput aria-label="問題数" w={96} min={1} max={QUIZ_MAX_COUNT} clampBehavior="strict" allowDecimal={false} allowNegative={false}
+              suffix="問" value={count} disabled={countAuto}
+              onChange={(v) => setCount(Math.min(QUIZ_MAX_COUNT, Math.max(1, Math.round(Number(v) || 1))))} />
+            <Checkbox label="写真の問題数に合わせる" checked={countAuto} onChange={(e) => setCountAuto(e.currentTarget.checked)} />
+          </div>
         </div>
         <TextInput label="希望（任意）" placeholder="例）計算問題を多めに" value={note} onChange={(e) => setNote(e.currentTarget.value)} maxLength={300} />
       </div>
@@ -286,7 +293,7 @@ export default function QuizFromPhotos({ subjects, userId, onSaved }: {
                   <Checkbox checked={d.include} onChange={(e) => update(d.key, { include: e.currentTarget.checked })} aria-label={`問${n + 1} を保存する`} />
                   <span className="font-bold text-sm text-fg">問{n + 1}</span>
                   <span className={`text-[10px] px-1.5 py-0.5 rounded border ${d.type === 'multiple_choice' ? 'bg-link/10 text-link border-link/30' : 'bg-accent-soft text-accent border-accent/30'}`}>
-                    {d.type === 'multiple_choice' ? '4択' : '自由記述'}
+                    {d.type === 'multiple_choice' ? '4択' : d.question.includes('＿') ? '穴埋め' : '自由記述'}
                   </span>
                   <button type="button" onClick={() => setDrafts((ds) => ds.filter((x) => x.key !== d.key))} aria-label={`問${n + 1} を捨てる`}
                     className="ml-auto p-1.5 rounded-md text-fg-muted hover:text-down hover:bg-down-soft"><FiTrash2 size={15} /></button>

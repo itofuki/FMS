@@ -64,18 +64,26 @@ export function normalizeQuizDrafts(raw: unknown, max = QUIZ_MAX_COUNT): QuizDra
   return out;
 }
 
-export type QuizKind = QuizDraftType | 'mixed';
+/** 作る問題の形式。穴埋め（fill_blank）は自由記述（free_response）として保存し、問題文の答えの部分を「＿＿＿」にする */
+export type QuizKind = QuizDraftType | 'fill_blank' | 'mixed';
 
 /**
  * 問題を作ってもらう文。forChat は AI アプリに貼るとき（答えを ```json のかたまりで返してもらう）
  */
-export function buildQuizPrompt(opts: { subjectName: string; count: number; kind: QuizKind; note?: string; forChat?: boolean }): string {
+/** 問題数。'auto' は写真の練習問題の数に合わせる */
+export type QuizCount = number | 'auto';
+
+export function buildQuizPrompt(opts: { subjectName: string; count: QuizCount; kind: QuizKind; note?: string; forChat?: boolean }): string {
   const { subjectName, count, kind, note, forChat } = opts;
+  const countText = count === 'auto'
+    ? `写真にある練習問題（設問・空欄）と同じ数だけ（練習問題がなければ内容に合わせて10問程度、最大${QUIZ_MAX_COUNT}問）`
+    : `${count}問`;
   const kindText = kind === 'multiple_choice' ? 'すべて4択問題（question_type は "multiple_choice"）'
     : kind === 'free_response' ? 'すべて自由記述問題（question_type は "free_response"）'
-    : '4択問題（"multiple_choice"）と自由記述問題（"free_response"）を半分ずつ程度';
+    : kind === 'fill_blank' ? 'すべて穴埋め問題（question_type は "free_response"）'
+    : '4択問題（"multiple_choice"）と、自由記述または穴埋めの問題（"free_response"）を半分ずつ程度';
   return `あなたは大学の授業の試験問題を作る講師です。添付の写真（授業の資料・板書・ノート・プリント）の内容だけをもとに、
-科目「${subjectName || '（不明）'}」の期末試験対策の問題を${count}問作ってください。
+科目「${subjectName || '（不明）'}」の期末試験対策の問題を${countText}作ってください。
 
 【条件】
 - 形式: ${kindText}
@@ -85,6 +93,12 @@ export function buildQuizPrompt(opts: { subjectName: string; count: number; kind
 - 4択問題: choices はちょうど4つ。正解は1つだけで、answer は choices のどれかと一字一句同じ文字列にする。
   誤りの選択肢は、もっともらしいが明確に誤りのものにする。正解の位置は問題ごとにばらけさせる。
 - 自由記述問題: answer は短い語句または1〜2文。choices は空の配列にする。
+- 穴埋め問題: question_type は "free_response"。問題文のうち答えにあたる部分を「＿＿＿」にし、answer はそこに入る語句にする。choices は空の配列にする。
+  例: {"question":"＿＿＿ : not easy to operate（使いにくい）","question_type":"free_response","choices":[],"answer":"hard to use","explanation":"「操作が簡単ではない」という意味。"}
+- 写真が練習問題（穴埋め・語句と意味の組み合わせ・空欄のある文など）なら、その問題をそのまま問題にしてよい。
+  手書きで書き込まれた答えは問題文に入れず、answer として使う（書き込みが明らかに誤っていれば正しい答えにする）。
+  答えが書き込まれていない空欄は、内容から正しい答えが分かるときだけ出題する。
+- 語句の問題で4択を作るときは、同じ写真にある別の語句を誤りの選択肢に使ってよい。
 - explanation には、正解の理由を1〜2文で書く。
 ${note ? `- 作る人からの希望: ${note}\n` : ''}
 【出力の形】

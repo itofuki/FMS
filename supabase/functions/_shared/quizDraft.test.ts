@@ -59,4 +59,14 @@ describe('buildQuizPrompt', () => {
     expect(p).toContain('```json');
     expect(buildQuizPrompt({ subjectName: 'x', count: 5, kind: 'mixed' })).not.toContain('```json');
   });
+  it('問題数を写真に合わせるときは、練習問題の数と同じだけ頼む', () => {
+    expect(buildQuizPrompt({ subjectName: '英語', count: 'auto', kind: 'fill_blank' })).toContain('写真にある練習問題（設問・空欄）と同じ数だけ');
+    expect(buildQuizPrompt({ subjectName: '英語', count: 8, kind: 'fill_blank' })).toContain('8問作って');
+  });
+  it('穴埋めは、答えの部分を＿＿＿にした自由記述として頼み、手書きの答えは答えとして使うよう頼む', () => {
+    const p = buildQuizPrompt({ subjectName: '英語', count: 8, kind: 'fill_blank' });
+    expect(p).toContain('すべて穴埋め問題');
+    expect(p).toContain('＿＿＿');
+    expect(p).toContain('手書きで書き込まれた答えは問題文に入れず');
+  });
 });

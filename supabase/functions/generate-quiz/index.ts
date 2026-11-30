@@ -4,19 +4,21 @@
  *   - 作るだけで保存はしない。管理者が画面で確かめて直してから、quiz_questions に保存する。
  *   - 写真はこの関数の中で Gemini に渡すだけで、どこにも保存しない。
  *   - 使うキーは GEMINI_QUIZ_API_KEY（課金していない無料のキー）だけ。なければ「設定がまだ」と返す。
- * 入力: { images: [{ data: base64, mimeType }], subjectName, count, type: 'multiple_choice' | 'free_response' | 'mixed', note? }
+ * 入力: { images: [{ data: base64, mimeType }], subjectName, count（1〜20 または 'auto'）, type: 'multiple_choice' | 'free_response' | 'fill_blank' | 'mixed', note? }
  * 出力: { questions: QuizDraft[] }
  */
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { GoogleGenerativeAI, SchemaType, type GenerativeModel } from "npm:@google/generative-ai";
-import { buildQuizPrompt, normalizeQuizDrafts, QUIZ_MAX_COUNT, type QuizKind } from "../_shared/quizDraft.ts";
+import { buildQuizPrompt, normalizeQuizDrafts, QUIZ_MAX_COUNT, type QuizCount, type QuizKind } from "../_shared/quizDraft.ts";
 
 // 問題づくりは、課金していない（請求先のない）Google AI Studio のキーだけで動かす。
 // 無料枠の上限を超えてもエラーになるだけで、請求は起きない。時間割の取り込み用の GEMINI_API_KEY（課金あり）には戻らない
 const geminiApiKey = Deno.env.get("GEMINI_QUIZ_API_KEY") ?? "";
-// 無料枠のある Flash 系（最新の Flash を指す名前）。変えるときは GEMINI_QUIZ_MODEL を設定する
-const geminiModel = Deno.env.get("GEMINI_QUIZ_MODEL") ?? "gemini-flash-latest";
+// 無料枠のあるモデルを順に試す（混雑・上限・見つからないときは次へ）。
+// まず Flash（最新）、混んでいれば軽い Flash-Lite（最新）。変えるときは GEMINI_QUIZ_MODEL にカンマ区切りで設定する
+const geminiModels = (Deno.env.get("GEMINI_QUIZ_MODEL") ?? "gemini-flash-latest,gemini-flash-lite-latest")
+  .split(",").map((m) => m.trim()).filter(Boolean);
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -51,21 +53,38 @@ const responseSchema = {
   required: ["questions"],
 };
 
-async function generateWithRetry(model: GenerativeModel, req: Parameters<GenerativeModel["generateContent"]>[0]) {
-  // 関数の実行時間に収まるよう、混雑時の再試行は短めに 3 回まで
-  for (let i = 0; i < 3; i++) {
-    try {
-      return await model.generateContent(req);
-    } catch (e) {
-      const status = (e as { status?: number }).status;
-      if ((status === 503 || status === 429) && i < 2) {
-        await new Promise((r) => setTimeout(r, 3000 * (i + 1)));
-        continue;
+type GenRequest = Parameters<GenerativeModel["generateContent"]>[0];
+const statusOf = (e: unknown) => (e as { status?: number }).status;
+
+/**
+ * モデルを順に試して作る。混雑（503）は同じモデルでもう 1 回だけ待って試し、だめなら次のモデルへ。
+ * 上限（429）・モデルが見つからない（404）ときもすぐ次のモデルへ。関数の実行時間に収まるよう待ちは短め
+ */
+async function generateWithFallback(genAI: GoogleGenerativeAI, req: GenRequest) {
+  const tried: string[] = [];
+  let lastError: unknown = null;
+  for (const name of geminiModels) {
+    const model = genAI.getGenerativeModel({
+      model: name,
+      generationConfig: { responseMimeType: "application/json", responseSchema, temperature: 0.4 },
+    });
+    for (let i = 0; i < 2; i++) {
+      try {
+        return { result: await model.generateContent(req), model: name };
+      } catch (e) {
+        lastError = e;
+        const status = statusOf(e);
+        if (status === 503 && i === 0) {
+          await new Promise((r) => setTimeout(r, 2500));
+          continue;
+        }
+        if (status === 503 || status === 429 || status === 404 || status === 500) break;
+        throw Object.assign(e as object, { tried: [...tried, name] });
       }
-      throw e;
     }
+    tried.push(name);
   }
-  throw new Error("Gemini の呼び出しに失敗しました");
+  throw Object.assign((lastError ?? new Error("Gemini の呼び出しに失敗しました")) as object, { tried });
 }
 
 serve(async (req) => {
@@ -98,17 +117,14 @@ serve(async (req) => {
       if (typeof img?.data !== "string" || !img.data || img.data.length > MAX_IMAGE_CHARS) return json({ error: "写真が大きすぎるか、読み込めません" }, 400);
       if (typeof img.mimeType !== "string" || !IMAGE_TYPES.has(img.mimeType)) return json({ error: "写真の種類に対応していません（JPEG・PNG・WebP）" }, 400);
     }
-    const count = Math.min(QUIZ_MAX_COUNT, Math.max(1, Math.round(Number(body?.count) || 5)));
-    const kind: QuizKind = body?.type === "multiple_choice" || body?.type === "free_response" ? body.type : "mixed";
+    // 問題数（1〜20）。'auto' は写真の練習問題の数に合わせる
+    const count: QuizCount = body?.count === "auto" ? "auto" : Math.min(QUIZ_MAX_COUNT, Math.max(1, Math.round(Number(body?.count) || 10)));
+    const kind: QuizKind = body?.type === "multiple_choice" || body?.type === "free_response" || body?.type === "fill_blank" ? body.type : "mixed";
     const subjectName = typeof body?.subjectName === "string" ? body.subjectName.slice(0, 100) : "";
     const note = typeof body?.note === "string" ? body.note.trim().slice(0, 300) : "";
 
     // ── Gemini に写真を渡して問題を作る
-    const model = new GoogleGenerativeAI(geminiApiKey).getGenerativeModel({
-      model: geminiModel,
-      generationConfig: { responseMimeType: "application/json", responseSchema, temperature: 0.4 },
-    });
-    const result = await generateWithRetry(model, [
+    const { result } = await generateWithFallback(new GoogleGenerativeAI(geminiApiKey), [
       buildQuizPrompt({ subjectName, count, kind, note }),
       ...images.map((img) => ({ inlineData: { data: img.data as string, mimeType: img.mimeType as string } })),
     ]);
@@ -118,16 +134,20 @@ serve(async (req) => {
     } catch {
       return json({ error: "AI の返事を読み取れませんでした。もう一度試してください", detail: result.response.text().slice(0, 300) }, 502);
     }
-    const questions = normalizeQuizDrafts(parsed, count);
+    const questions = normalizeQuizDrafts(parsed, count === "auto" ? QUIZ_MAX_COUNT : count);
     if (questions.length === 0) return json({ error: "写真から問題を作れませんでした。文字がはっきり写った写真で試してください" }, 422);
     return json({ questions });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("generate-quiz:", message);
     // 原因を画面に出す（呼べるのは管理者だけ。Gemini のエラー文にキーは含まれない）
-    const detail = `${geminiModel}: ${message}`.slice(0, 400);
+    const tried = (e as { tried?: string[] }).tried ?? geminiModels;
+    const detail = `${tried.join(" → ")}: ${message}`.slice(0, 400);
     // 無料枠の上限（429）は、時間をおくか AI アプリで作ってもらう
-    if ((e as { status?: number }).status === 429) {
+    if (statusOf(e) === 503) {
+      return json({ error: "AI が混み合っています。少し時間をおいてもう一度試すか、「AI アプリで作る」を使ってください", code: "BUSY", detail }, 503);
+    }
+    if (statusOf(e) === 429) {
       return json({ error: "無料で使える回数の上限に達しました。しばらくしてから試すか、「AI アプリで作る」を使ってください", code: "QUOTA", detail }, 429);
     }
     return json({ error: "問題を作れませんでした（AI の呼び出しに失敗）。しばらくしてからもう一度試すか、「AI アプリで作る」を使ってください", detail }, 502);
