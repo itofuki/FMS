@@ -27,6 +27,13 @@ describe('normalizeQuizDraft（AI が作った問題をそろえる）', () => {
       .toEqual({ question: 'Q', question_type: 'free_response', choices: null, answer: 'A', explanation: null });
     expect(normalizeQuizDraft({ question: '', question_type: 'free_response', answer: 'A' })).toBeNull();
   });
+  it('穴埋め: 空欄の書き方をそろえ、自由記述でも空欄があれば穴埋めにする', () => {
+    expect(normalizeQuizDraft({ question: '___ : not easy to operate', question_type: 'fill_blank', answer: 'hard to use' }))
+      .toEqual({ question: '＿＿＿ : not easy to operate', question_type: 'fill_blank', choices: null, answer: 'hard to use', explanation: null });
+    expect(normalizeQuizDraft({ question: '光合成は（　）で行われる', question_type: 'free_response', answer: '葉緑体' })?.question_type).toBe('fill_blank');
+    // 空欄のない「穴埋め」は自由記述として残す
+    expect(normalizeQuizDraft({ question: '光合成の場所は？', question_type: 'fill_blank', answer: '葉緑体' })?.question_type).toBe('free_response');
+  });
   it('同じ問題文は 1 つにし、上限で切る', () => {
     expect(normalizeQuizDrafts({ questions: [mc(), mc(), mc({ question: '別の問題' }), null] })).toHaveLength(2);
     expect(normalizeQuizDrafts({ questions: [mc({ question: 'a' }), mc({ question: 'b' })] }, 1)).toHaveLength(1);
@@ -63,7 +70,7 @@ describe('buildQuizPrompt', () => {
     expect(buildQuizPrompt({ subjectName: '英語', count: 'auto', kind: 'fill_blank' })).toContain('写真にある練習問題（設問・空欄）と同じ数だけ');
     expect(buildQuizPrompt({ subjectName: '英語', count: 8, kind: 'fill_blank' })).toContain('8問作って');
   });
-  it('穴埋めは、答えの部分を＿＿＿にした自由記述として頼み、手書きの答えは答えとして使うよう頼む', () => {
+  it('穴埋めは、答えの部分を＿＿＿にした fill_blank として頼み、手書きの答えは答えとして使うよう頼む', () => {
     const p = buildQuizPrompt({ subjectName: '英語', count: 8, kind: 'fill_blank' });
     expect(p).toContain('すべて穴埋め問題');
     expect(p).toContain('＿＿＿');

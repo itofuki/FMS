@@ -14,7 +14,7 @@ import { FiCamera, FiClipboard, FiCopy, FiPlus, FiTrash2, FiX, FiZap } from 'rea
 import { toast } from 'sonner';
 import { supabase } from '../lib/supabaseClient';
 import { dbErrorText } from '../lib/dbError';
-import { buildQuizPrompt, normalizeQuizDraft, normalizeQuizDrafts, parsePastedQuiz, QUIZ_MAX_COUNT, type QuizCount, type QuizDraft } from '../../supabase/functions/_shared/quizDraft';
+import { buildQuizPrompt, normalizeQuizDraft, normalizeQuizDrafts, parsePastedQuiz, QUIZ_MAX_COUNT, type QuizCount, type QuizDraft, type QuizDraftType } from '../../supabase/functions/_shared/quizDraft';
 
 type QuestionSet = 'past_exam' | 'predicted';
 type Kind = 'mixed' | 'multiple_choice' | 'fill_blank' | 'free_response';
@@ -40,7 +40,7 @@ type Draft = {
   key: string;
   include: boolean;
   question: string;
-  type: 'multiple_choice' | 'free_response';
+  type: QuizDraftType;
   choices: string[];
   correct: number | null;
   answer: string;
@@ -53,7 +53,7 @@ const toDraft = (q: QuizDraft): Draft => ({
   type: q.question_type,
   choices: q.choices ?? ['', '', '', ''],
   correct: q.choices ? q.choices.indexOf(q.answer) : null,
-  answer: q.question_type === 'free_response' ? q.answer : '',
+  answer: q.question_type === 'multiple_choice' ? '' : q.answer,
   explanation: q.explanation ?? '',
 });
 /** 保存できる形に戻す（足りないところがあれば null） */
@@ -165,7 +165,13 @@ export default function QuizFromPhotos({ subjects, userId, onSaved }: {
     toast.success(`${questions.length}問を取り込みました。確かめてから保存してください`);
   };
 
-  const update = (key: string, patch: Partial<Draft>) => setDrafts((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+  const update = (key: string, patch: Partial<Draft>) => setDrafts((ds) => ds.map((d) => {
+    if (d.key !== key) return d;
+    const next = { ...d, ...patch };
+    // 4択以外は、問題文に空欄（＿＿＿）があれば穴埋め、なければ自由記述
+    if (next.type !== 'multiple_choice') next.type = /[_＿]{3,}|（\s*）|\(\s*\)/.test(next.question) ? 'fill_blank' : 'free_response';
+    return next;
+  }));
   const included = drafts.filter((d) => d.include);
   const invalid = included.filter((d) => !fromDraft(d));
 
@@ -293,7 +299,7 @@ export default function QuizFromPhotos({ subjects, userId, onSaved }: {
                   <Checkbox checked={d.include} onChange={(e) => update(d.key, { include: e.currentTarget.checked })} aria-label={`問${n + 1} を保存する`} />
                   <span className="font-bold text-sm text-fg">問{n + 1}</span>
                   <span className={`text-[10px] px-1.5 py-0.5 rounded border ${d.type === 'multiple_choice' ? 'bg-link/10 text-link border-link/30' : 'bg-accent-soft text-accent border-accent/30'}`}>
-                    {d.type === 'multiple_choice' ? '4択' : d.question.includes('＿') ? '穴埋め' : '自由記述'}
+                    {d.type === 'multiple_choice' ? '4択' : d.type === 'fill_blank' ? '穴埋め' : '自由記述'}
                   </span>
                   <button type="button" onClick={() => setDrafts((ds) => ds.filter((x) => x.key !== d.key))} aria-label={`問${n + 1} を捨てる`}
                     className="ml-auto p-1.5 rounded-md text-fg-muted hover:text-down hover:bg-down-soft"><FiTrash2 size={15} /></button>
@@ -312,7 +318,7 @@ export default function QuizFromPhotos({ subjects, userId, onSaved }: {
                     </div>
                   </Radio.Group>
                 ) : (
-                  <Textarea label="解答" size="xs" value={d.answer} onChange={(e) => update(d.key, { answer: e.currentTarget.value })} autosize minRows={1} />
+                  <Textarea label={d.type === 'fill_blank' ? '答え（別の書き方も正解にするなら「／」で区切る）' : '解答'} size="xs" value={d.answer} onChange={(e) => update(d.key, { answer: e.currentTarget.value })} autosize minRows={1} />
                 )}
                 <Textarea label="解説" size="xs" value={d.explanation} onChange={(e) => update(d.key, { explanation: e.currentTarget.value })} autosize minRows={1} />
                 {bad && <p className="text-xs font-semibold text-down">問題文・答えを入れてください（4択は選択肢 4 つすべてと正解が必要です）。</p>}

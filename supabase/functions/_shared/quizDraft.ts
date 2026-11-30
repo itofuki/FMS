@@ -3,12 +3,13 @@
  * AI の出力は信用しないので、形がおかしいものは直すか外す。
  *   - 4択   : 選択肢がちょうど 4 つ（空や重複なし）で、答えが選択肢のどれかと同じ
  *   - 自由記述 : 問題文と答えがある
+ *   - 穴埋め   : 問題文に空欄「＿＿＿」があり、答えがある（自由記述でも空欄があれば穴埋めにする）
  * 問題を作ってもらう文（プロンプト）もここで作る。FMS から Gemini に頼むとき（generate-quiz）と、
  * AI アプリ（Gemini・ChatGPT・Claude など）に貼って頼むとき（画面の「AI アプリで作る」）で同じ条件にする。
  * Edge Function（generate-quiz）と画面の両方から使う。
  */
 
-export type QuizDraftType = 'multiple_choice' | 'free_response';
+export type QuizDraftType = 'multiple_choice' | 'free_response' | 'fill_blank';
 export type QuizDraft = {
   question: string;
   question_type: QuizDraftType;
@@ -44,6 +45,12 @@ export function normalizeQuizDraft(raw: unknown): QuizDraft | null {
     }
     return { question, question_type: 'multiple_choice', choices, answer, explanation };
   }
+  // 空欄（＿＿＿）がある問題は穴埋め。空欄の書き方がまちまちでも「＿＿＿」にそろえる
+  const blanked = question.replace(/[_＿]{3,}|（\s*）|\(\s*\)/g, '＿＿＿');
+  if (r.question_type === 'fill_blank' || blanked.includes('＿＿＿')) {
+    if (!blanked.includes('＿＿＿')) return { question, question_type: 'free_response', choices: null, answer, explanation };
+    return { question: blanked, question_type: 'fill_blank', choices: null, answer, explanation };
+  }
   return { question, question_type: 'free_response', choices: null, answer, explanation };
 }
 
@@ -64,8 +71,8 @@ export function normalizeQuizDrafts(raw: unknown, max = QUIZ_MAX_COUNT): QuizDra
   return out;
 }
 
-/** 作る問題の形式。穴埋め（fill_blank）は自由記述（free_response）として保存し、問題文の答えの部分を「＿＿＿」にする */
-export type QuizKind = QuizDraftType | 'fill_blank' | 'mixed';
+/** 作る問題の形式。穴埋め（fill_blank）は、問題文の答えの部分を「＿＿＿」にする */
+export type QuizKind = QuizDraftType | 'mixed';
 
 /**
  * 問題を作ってもらう文。forChat は AI アプリに貼るとき（答えを ```json のかたまりで返してもらう）
@@ -80,8 +87,8 @@ export function buildQuizPrompt(opts: { subjectName: string; count: QuizCount; k
     : `${count}問`;
   const kindText = kind === 'multiple_choice' ? 'すべて4択問題（question_type は "multiple_choice"）'
     : kind === 'free_response' ? 'すべて自由記述問題（question_type は "free_response"）'
-    : kind === 'fill_blank' ? 'すべて穴埋め問題（question_type は "free_response"）'
-    : '4択問題（"multiple_choice"）と、自由記述または穴埋めの問題（"free_response"）を半分ずつ程度';
+    : kind === 'fill_blank' ? 'すべて穴埋め問題（question_type は "fill_blank"）'
+    : '4択問題（"multiple_choice"）・穴埋め問題（"fill_blank"）・自由記述問題（"free_response"）を内容に合わせて組み合わせる';
   return `あなたは大学の授業の試験問題を作る講師です。添付の写真（授業の資料・板書・ノート・プリント）の内容だけをもとに、
 科目「${subjectName || '（不明）'}」の期末試験対策の問題を${countText}作ってください。
 
@@ -93,8 +100,9 @@ export function buildQuizPrompt(opts: { subjectName: string; count: QuizCount; k
 - 4択問題: choices はちょうど4つ。正解は1つだけで、answer は choices のどれかと一字一句同じ文字列にする。
   誤りの選択肢は、もっともらしいが明確に誤りのものにする。正解の位置は問題ごとにばらけさせる。
 - 自由記述問題: answer は短い語句または1〜2文。choices は空の配列にする。
-- 穴埋め問題: question_type は "free_response"。問題文のうち答えにあたる部分を「＿＿＿」にし、answer はそこに入る語句にする。choices は空の配列にする。
-  例: {"question":"＿＿＿ : not easy to operate（使いにくい）","question_type":"free_response","choices":[],"answer":"hard to use","explanation":"「操作が簡単ではない」という意味。"}
+- 穴埋め問題: question_type は "fill_blank"。問題文のうち答えにあたる部分を「＿＿＿」（1か所だけ）にし、answer はそこに入る語句にする。
+  解く人が答えを入力して自動で採点するので、answer は短い語句にし、正解として認めてよい別の書き方があれば「／」で区切って並べる。choices は空の配列にする。
+  例: {"question":"＿＿＿ : not easy to operate（使いにくい）","question_type":"fill_blank","choices":[],"answer":"hard to use","explanation":"「操作が簡単ではない」という意味。"}
 - 写真が練習問題（穴埋め・語句と意味の組み合わせ・空欄のある文など）なら、その問題をそのまま問題にしてよい。
   手書きで書き込まれた答えは問題文に入れず、answer として使う（書き込みが明らかに誤っていれば正しい答えにする）。
   答えが書き込まれていない空欄は、内容から正しい答えが分かるときだけ出題する。
@@ -103,7 +111,7 @@ export function buildQuizPrompt(opts: { subjectName: string; count: QuizCount; k
 ${note ? `- 作る人からの希望: ${note}\n` : ''}
 【出力の形】
 ${forChat ? '説明や前置きは書かず、次の形の JSON だけを ```json と ``` で囲んで出力してください。' : '次の形の JSON だけを返してください。'}
-{"questions":[{"question":"問題文","question_type":"multiple_choice","choices":["選択肢1","選択肢2","選択肢3","選択肢4"],"answer":"選択肢2","explanation":"解説"},{"question":"問題文","question_type":"free_response","choices":[],"answer":"答え","explanation":"解説"}]}`;
+{"questions":[{"question":"問題文","question_type":"multiple_choice","choices":["選択肢1","選択肢2","選択肢3","選択肢4"],"answer":"選択肢2","explanation":"解説"},{"question":"＿＿＿ を含む問題文","question_type":"fill_blank","choices":[],"answer":"空欄に入る語句","explanation":"解説"},{"question":"問題文","question_type":"free_response","choices":[],"answer":"答え","explanation":"解説"}]}`;
 }
 
 /**

@@ -9,13 +9,14 @@ import { FiCheckSquare, FiCheck, FiX, FiPlus, FiEdit2, FiTrash2, FiTool, FiArrow
 import { Textarea, TextInput, Select, SegmentedControl, Radio, Button, Group, FileInput } from '@mantine/core';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useUserProfile } from '../hooks/useUserProfile';
+import { acceptedAnswers, isFillBlankCorrect } from '../lib/fillBlank';
 import { toast } from 'sonner';
 // 写真から問題を作る（管理者モードで開いたときだけ読み込む）
 const QuizFromPhotos = lazy(() => import('./QuizFromPhotos'));
 
 type Subject = { id: number; name: string };
 
-type QuestionType = 'free_response' | 'multiple_choice';
+type QuestionType = 'free_response' | 'multiple_choice' | 'fill_blank';
 
 type QuestionSet = 'past_exam' | 'predicted';
 
@@ -108,6 +109,8 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
   const [isAnswerRevealed, setIsAnswerRevealed] = useState(false);
   const [selectedChoiceIndex, setSelectedChoiceIndex] = useState<number | null>(null);
   const [frAnswered, setFrAnswered] = useState<boolean | null>(null);
+  // 穴埋め: 入力中の答え（答え合わせの結果は frAnswered に入れる）
+  const [fbInput, setFbInput] = useState('');
   const [results, setResults] = useState<boolean[]>([]);
 
   // --- データ取得 ---
@@ -247,7 +250,11 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
       toast.error('選択肢を4つとも入力し、正解を選んでください。');
       return;
     }
-    if (formType === 'free_response' && !formAnswer) return;
+    if (formType !== 'multiple_choice' && !formAnswer) return;
+    if (formType === 'fill_blank' && !/[_＿]{3,}/.test(formQuestion)) {
+      toast.error('穴埋めの問題文には、答えの部分に「＿＿＿」を入れてください。');
+      return;
+    }
 
     let imageUrls = formImageUrls;
     if (formImageFiles.length > 0) {
@@ -287,7 +294,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
         subject_id: parseInt(formSubjectId, 10),
         question_set: formQuestionSet,
         question: formQuestion,
-        question_type: 'free_response',
+        question_type: formType,
         choices: null,
         answer: formAnswer,
         explanation: formExplanation || null,
@@ -311,6 +318,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
     setIsAnswerRevealed(false);
     setSelectedChoiceIndex(null);
     setFrAnswered(null);
+    setFbInput('');
     setResults([]);
     setView('session');
   };
@@ -328,6 +336,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
     setIsAnswerRevealed(false);
     setSelectedChoiceIndex(null);
     setFrAnswered(null);
+    setFbInput('');
     setResults([]);
   };
 
@@ -341,6 +350,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
       setIsAnswerRevealed(false);
       setSelectedChoiceIndex(null);
       setFrAnswered(null);
+      setFbInput('');
     }
   };
 
@@ -502,12 +512,23 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                       onChange={(value) => setFormType(value as QuestionType)}
                       data={[
                         { label: '4択', value: 'multiple_choice' },
+                        { label: '穴埋め', value: 'fill_blank' },
                         { label: '自由記述', value: 'free_response' },
                       ]}
                     />
                   </div>
 
-                  {formType === 'free_response' ? (
+                  {formType === 'fill_blank' ? (
+                    // 穴埋め: 問題文の答えの部分に「＿＿＿」を入れる。解く人が入力した答えを自動で採点する
+                    <TextInput
+                      label="答え（空欄に入る語句）"
+                      description="問題文の答えの部分には「＿＿＿」を入れてください。別の書き方も正解にするなら「／」で区切ります（例: 葉緑体／クロロプラスト）"
+                      placeholder="例）葉緑体"
+                      value={formAnswer}
+                      onChange={(e) => setFormAnswer(e.currentTarget.value)}
+                      required
+                    />
+                  ) : formType === 'free_response' ? (
                     <Textarea label="解答" placeholder="例）葉緑体" value={formAnswer} onChange={(e) => setFormAnswer(e.currentTarget.value)} autosize minRows={2} required />
                   ) : (
                     <Radio.Group
@@ -568,8 +589,8 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                           <div key={q.id} className="flex items-start justify-between gap-3 bg-surface rounded-lg p-3">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 mb-0.5">
-                                <span className={`text-[10px] px-1.5 py-0.5 rounded border flex-shrink-0 ${q.question_type === 'multiple_choice' ? 'bg-link/10 text-link border-link/30' : 'bg-accent-soft text-accent border-accent/30'}`}>
-                                  {q.question_type === 'multiple_choice' ? '4択' : '自由記述'}
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded border flex-shrink-0 ${q.question_type === 'multiple_choice' ? 'bg-link/10 text-link border-link/30' : q.question_type === 'fill_blank' ? 'bg-warn-soft text-warn border-warn/30' : 'bg-accent-soft text-accent border-accent/30'}`}>
+                                  {q.question_type === 'multiple_choice' ? '4択' : q.question_type === 'fill_blank' ? '穴埋め' : '自由記述'}
                                 </span>
                                 {q.image_urls && q.image_urls.length > 0 && (
                                   <span className="flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded border flex-shrink-0 bg-surface-3 text-fg-muted border-line">
@@ -739,6 +760,61 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                         </>
                       )}
                     </div>
+                  ) : currentQuestion.question_type === 'fill_blank' ? (
+                    // 穴埋め: 答えを入力して「答え合わせ」。表記のゆれ（大文字・小文字、全角・半角、空白・ハイフン）は気にしない
+                    frAnswered === null ? (
+                      <form
+                        className="flex flex-col gap-2 sm:gap-3"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (fbInput.trim()) setFrAnswered(isFillBlankCorrect(fbInput, currentQuestion.answer));
+                        }}
+                      >
+                        <TextInput
+                          aria-label="答え"
+                          placeholder="答えを入力"
+                          size="md"
+                          value={fbInput}
+                          onChange={(e) => setFbInput(e.currentTarget.value)}
+                          autoFocus
+                          autoComplete="off"
+                          autoCapitalize="off"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          enterKeyHint="done"
+                        />
+                        <Group grow>
+                          <Button type="button" variant="outline" color="gray" onClick={() => { setFbInput(''); setFrAnswered(false); }}>わからない</Button>
+                          <Button type="submit" color="brand" disabled={!fbInput.trim()}>答え合わせ</Button>
+                        </Group>
+                      </form>
+                    ) : (
+                      <div className="flex flex-col gap-2 sm:gap-4">
+                        <ResultBanner correct={frAnswered} />
+                        <div className="rounded-xl border border-line bg-surface px-4 py-3 text-sm sm:text-base space-y-1">
+                          {fbInput.trim() && (
+                            <p className="break-words">
+                              <span className="text-fg-muted">あなたの答え：</span>
+                              <span className={`font-semibold ${frAnswered ? 'text-accent' : 'text-down line-through'}`}>{fbInput}</span>
+                            </p>
+                          )}
+                          <p className="break-words">
+                            <span className="text-fg-muted">正解：</span>
+                            <span className="font-semibold text-accent">{acceptedAnswers(currentQuestion.answer).join('／')}</span>
+                          </p>
+                        </div>
+                        {/* 自動の判定が厳しすぎたとき（言い換え・つづりの細かな違いなど）に、自分で正解にできる */}
+                        {!frAnswered && fbInput.trim() && (
+                          <button type="button" onClick={() => setFrAnswered(true)} className="self-center text-sm font-semibold text-link hover:underline">
+                            合っていたので正解にする
+                          </button>
+                        )}
+                        {currentQuestion.explanation && <ExplanationBox explanation={currentQuestion.explanation} />}
+                        <Button onClick={handleNextQuestion} size="md" color="brand" rightSection={<FiChevronRight size={16} />}>
+                          {currentIndex + 1 >= sessionQuestions.length ? '結果を見る' : '次の問題へ'}
+                        </Button>
+                      </div>
+                    )
                   ) : !isAnswerRevealed ? (
                     <Button onClick={() => setIsAnswerRevealed(true)} size="md" color="brand">答えを見る</Button>
                   ) : frAnswered === null ? (

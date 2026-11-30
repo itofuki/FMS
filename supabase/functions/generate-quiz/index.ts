@@ -41,7 +41,7 @@ const responseSchema = {
         type: SchemaType.OBJECT,
         properties: {
           question: { type: SchemaType.STRING },
-          question_type: { type: SchemaType.STRING, format: "enum", enum: ["multiple_choice", "free_response"] },
+          question_type: { type: SchemaType.STRING, format: "enum", enum: ["multiple_choice", "fill_blank", "free_response"] },
           choices: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
           answer: { type: SchemaType.STRING },
           explanation: { type: SchemaType.STRING },
