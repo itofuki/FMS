@@ -1,8 +1,10 @@
 /* src/components/AdminClassExceptions.tsx
  * 設定の「管理者」タブの「授業の変更」。イレギュラーな授業回を日付を指定して登録する（class_exceptions）。
- *   - 時刻・教室の変更 : その日だけ時刻や教室が違う
- *   - 休講             : その日は授業がない
- *   - 補講・振替       : いつもはない日・時限に授業を足す
+ * 種類は選ばない。授業と日付を選び、その日の実際の時限・時刻・教室を入れると、いつもの授業との違いから種類が決まる。
+ *   - 休講             : いつもの時限を外した（すべて外せばその日の全時限）
+ *   - 補講・振替       : いつもの時限に足した・いつもは授業のない曜日
+ *   - 時刻・教室の変更 : それ以外（時刻・教室を変えた・時限を動かした）
+ *   - 臨時授業         : LMS にない授業を、その日だけ足す（授業で「LMS にない授業」を選ぶ。extra_classes に保存）
  * 登録した日は、時間割の画面・授業前の通知・カレンダー連携のすべてでこちらを優先する。
  * 対象は「全コース共通」か、特定のコース（IA・IS など）のユーザーだけ（コースの既定値と同じ）。
  *
@@ -15,8 +17,8 @@ import { FiEdit2, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { supabase } from '../lib/supabaseClient';
 import { fetchCourseOptions } from '../lib/courses';
 import { dbErrorText } from '../lib/dbError';
+import { planOf } from '../lib/classChangePlan';
 import { WEEKDAY_LABELS, nowInJst, periodTime, toYmd, type Weekday } from '../lib/schedule';
-import { Segmented } from './ui/SettingControls';
 
 type Kind = 'change' | 'cancel' | 'extra';
 type LmsCourse = { course_id: number; name: string; fullname: string; wday: Weekday | null; periods: number[] | null };
@@ -34,15 +36,15 @@ type Row = {
   id: number; course_id: number; course_code: string | null; date: string; kind: Kind;
   periods: number[] | null; period_times: PeriodTimes | null; classroom: string | null; note: string | null;
 };
+/** 登録済みの臨時授業（LMS にない授業。extra_classes） */
+type ExtraRow = {
+  id: number; name: string; course_code: string | null; date: string;
+  periods: number[]; period_times: PeriodTimes | null; classroom: string | null; note: string | null;
+};
 /** periods: 対象の時限（コースの既定値と同じボタンで選ぶ）。times・rooms: 時限ごとの時刻・教室（いつもの値が入っていて、そこから変える） */
-/** id: 編集中の登録（新しく登録するときは空） */
-type Draft = { id?: number; courseId: string; courseCode: string; kind: Kind; date: string; periods: number[]; times: Record<number, { start: string; end: string }>; rooms: Record<number, string>; note: string };
+/** id・source: 編集中の登録とその保存先（新しく登録するときは空）。name: 臨時授業の名前 */
+type Draft = { id?: number; source?: 'exception' | 'extra'; name: string; courseId: string; courseCode: string; date: string; periods: number[]; times: Record<number, { start: string; end: string }>; rooms: Record<number, string>; note: string };
 
-const KIND_OPTIONS: { value: Kind; label: string }[] = [
-  { value: 'change', label: '時刻・教室の変更' },
-  { value: 'cancel', label: '休講' },
-  { value: 'extra', label: '補講・振替' },
-];
 const KIND_LABEL: Record<Kind, string> = { change: '変更', cancel: '休講', extra: '補講' };
 const KIND_CLASS: Record<Kind, string> = {
   change: 'bg-warn-soft text-warn border-warn/40',
@@ -55,7 +57,10 @@ const dateLabel = (ymd: string) => {
   const [y, m, d] = ymd.split('-').map(Number);
   return `${m}/${d}（${WD[new Date(y, m - 1, d).getDay()]}）`;
 };
-const emptyDraft = (): Draft => ({ courseId: '', courseCode: '', kind: 'change', date: '', periods: [], times: {}, rooms: {}, note: '' });
+/** 授業の選択肢のうち「LMS にない授業（臨時授業）」 */
+const TEMP = 'temp';
+const TEMP_CLASS = 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/40';
+const emptyDraft = (): Draft => ({ name: '', courseId: '', courseCode: '', date: '', periods: [], times: {}, rooms: {}, note: '' });
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const hhmm = (t: { h: number; m: number }) => `${pad(t.h)}:${pad(t.m)}`;
@@ -84,6 +89,22 @@ function usualOf(course: LmsCourse | undefined, defaults: CourseDefault[], code:
     times[p] = { start: own?.start || legacyStart || hhmm(base.start), end: own?.end || legacyEnd || hhmm(base.end) };
   });
   return { wday: dc?.wday ?? da?.wday ?? course.wday, periods, times, classroom, rooms };
+}
+
+/** 選んだ日が、いつもの授業の曜日でないか（曜日が決まっていない授業は、いつもの曜日として扱う） */
+function offDayOf(usual: Usual | null, date: string): boolean {
+  return !!(usual?.wday && date && new Date(`${date}T12:00:00`).getDay() !== WEEKDAY_INDEX[usual.wday]);
+}
+
+/** その日の授業の時限（入れ始め）: いつもの曜日ならいつもの時限すべて、ほかの曜日なら何も選ばない（足す時限を選ぶ） */
+const startPeriodsOf = (usual: Usual | null, date: string) => (offDayOf(usual, date) ? [] : [...(usual?.periods ?? [])]);
+
+/** 登録される内容の説明（例: 休講（2限）） */
+function planLabel(kind: Kind, periods: number[] | null): string {
+  const ps = periods?.length ? `（${[...periods].sort((a, b) => a - b).join('・')}限）` : '';
+  if (kind === 'cancel') return periods ? `休講${ps}` : '休講（この日の全時限）';
+  if (kind === 'extra') return `補講・振替${ps}`;
+  return '時刻・教室・時限の変更';
 }
 
 /** その曜日の、今日以降でいちばん近い日（YYYY-MM-DD） */
@@ -115,6 +136,7 @@ const inputClass = 'h-9 bg-surface border border-line-strong rounded-md px-2.5 t
 export default function AdminClassExceptions({ onChanged }: { onChanged?: () => void }) {
   const [courses, setCourses] = useState<LmsCourse[]>([]);
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [extraRows, setExtraRows] = useState<ExtraRow[]>([]);
   const [courseOptions, setCourseOptions] = useState<{ code: string; name: string }[]>([]);
   const [courseDefaults, setCourseDefaults] = useState<CourseDefault[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -122,7 +144,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   const today = toYmd(nowInJst());
 
   const load = useCallback(async () => {
-    const [c, r, o, d] = await Promise.all([
+    const [c, r, o, d, x] = await Promise.all([
       supabase.rpc('admin_list_lms_courses'),
       // 今日以降のもの（過ぎたものは出さない）
       supabase.from('class_exceptions')
@@ -131,7 +153,14 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
         .order('date').order('course_id'),
       fetchCourseOptions(),
       supabase.from('lms_course_defaults').select('course_id, course_code, wday, periods, classroom, period_times, start_time, end_time, not_a_class'),
+      // 臨時授業（LMS にない授業）も今日以降のもの
+      supabase.from('extra_classes')
+        .select('id, name, course_code, date, periods, period_times, classroom, note')
+        .gte('date', today)
+        .order('date'),
     ]);
+    if (x.error) toast.error(`臨時授業を読めませんでした: ${dbErrorText(x.error)}`);
+    setExtraRows((x.data ?? []) as ExtraRow[]);
     if (c.error) toast.error(`コースの一覧を読めませんでした: ${dbErrorText(c.error)}`);
     setCourseDefaults((d.data ?? []) as CourseDefault[]);
     if (r.error) toast.error(`授業の変更を読めませんでした: ${dbErrorText(r.error)}`);
@@ -145,56 +174,106 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   const courseName = (id: number) => courses.find((c) => c.course_id === id)?.name ?? `コース ${id}`;
   const targetName = (code: string | null) => (code ? courseOptions.find((o) => o.code === code)?.name ?? code : '');
 
-  // 選んだ授業のいつもの授業（対象のコースの既定値も含めて）
+  // 臨時授業（LMS にない授業）を登録・編集しているか
+  const isTemp = draft?.courseId === TEMP;
+  // 選んだ授業のいつもの授業（対象のコースの既定値も含めて）。臨時授業にはない
   const usual = useMemo(
     () => (draft ? usualOf(courses.find((c) => String(c.course_id) === draft.courseId), courseDefaults, draft.courseCode) : null),
     [draft, courses, courseDefaults],
   );
-  // 変更・休講で、選んだ日がいつもの曜日でないとき
-  const offDay = !!(draft && usual?.wday && draft.date && draft.kind !== 'extra'
-    && new Date(`${draft.date}T12:00:00`).getDay() !== WEEKDAY_INDEX[usual.wday]);
+  // 選んだ日がいつもの曜日でないか（その日の授業はすべて補講・振替になる）
+  const offDay = !!draft && !isTemp && offDayOf(usual, draft.date);
+  // 時刻を比べる元: いつもの曜日ならいつもの時刻、ほかの曜日・臨時授業なら時限の本来の時刻
+  const plain = isTemp || offDay;
   const selected = draft ? [...draft.periods].sort((a, b) => a - b) : [];
-  // 既定値の時限から選び直したか（時限を動かした・減らした・増やした）
-  const periodsChanged = !!draft && JSON.stringify(selected) !== JSON.stringify(usual?.periods ?? []);
-  const timeChanged = (p: number, key: 'start' | 'end') => !!draft && (draft.times[p]?.[key] ?? '') !== usualTimeOf(usual, p, draft?.kind === 'extra')[key];
+  const timeChanged = (p: number, key: 'start' | 'end') => !!draft && (draft.times[p]?.[key] ?? '') !== usualTimeOf(usual, p, plain)[key];
   const roomChanged = (p: number) => !!draft && (draft.rooms[p] ?? usualRoomOf(usual, p)).trim() !== usualRoomOf(usual, p);
+  const changedAt = (p: number) => timeChanged(p, 'start') || timeChanged(p, 'end') || roomChanged(p);
+
+  // 入れた内容から決まる登録（種類と時限）。決め方は src/lib/classChangePlan.ts
+  const plan = useMemo(
+    () => (!draft || isTemp ? null : planOf({ usualPeriods: usual?.periods ?? [], selected, offDay, changedAt })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [draft, usual, isTemp, offDay],
+  );
 
   // 入力の確認（足りないものがあれば、その理由）
   const problem = useMemo(() => {
     if (!draft) return null;
     if (!draft.courseId) return '授業を選んでください';
+    if (draft.courseId === TEMP && !draft.name.trim()) return '授業名を入れてください';
     if (!draft.date) return '日付を選んでください';
-    if (selected.length === 0) return '時限を選んでください';
     const bad = selected.find((p) => { const t = draft.times[p]; return t?.start && t?.end && t.start >= t.end; });
     if (bad) return `${bad}限: 終了は開始より後にしてください`;
-    if (draft.kind === 'change' && !periodsChanged && !selected.some((p) => timeChanged(p, 'start') || timeChanged(p, 'end') || roomChanged(p)))
-      return '既定値から、時限・時刻・教室のどれかを変えてください';
+    if (isTemp || offDay) return selected.length === 0 ? '時限を選んでください' : null;
+    if (!plan) return selected.length === 0 ? '時限を選んでください' : '既定値から、時限・時刻・教室のどれかを変えてください（時限をすべて外すと休講になります）';
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, usual]);
+  }, [draft, usual, plan]);
+
+  /** 臨時授業（LMS にない授業）を extra_classes に保存する。授業の変更から臨時授業に切り替えて編集したときは、元の変更を消す */
+  const saveTemp = async (d: Draft) => {
+    // 時刻: 本来の時刻と違うところだけ。教室: 入れた時限だけ（臨時授業にはいつもの教室がない）
+    const times: PeriodTimes = {};
+    for (const p of selected) {
+      const t: { start?: string; end?: string; room?: string } = {};
+      if (timeChanged(p, 'start') && d.times[p]?.start) t.start = d.times[p].start;
+      if (timeChanged(p, 'end') && d.times[p]?.end) t.end = d.times[p].end;
+      if (d.rooms[p]?.trim()) t.room = d.rooms[p].trim();
+      if (t.start || t.end || t.room) times[String(p)] = t;
+    }
+    const row = {
+      name: d.name.trim(),
+      course_code: d.courseCode || null,
+      date: d.date,
+      periods: selected,
+      period_times: Object.keys(times).length ? times : null,
+      classroom: null,
+      note: d.note.trim() || null,
+    };
+    setSaving(true);
+    const { error } = d.id != null && d.source === 'extra'
+      ? await supabase.from('extra_classes').update(row).eq('id', d.id)
+      : await supabase.from('extra_classes').insert(row);
+    if (!error && d.id != null && d.source === 'exception') await supabase.from('class_exceptions').delete().eq('id', d.id);
+    setSaving(false);
+    if (error) {
+      toast.error(`登録できませんでした: ${dbErrorText(error)}`);
+      return;
+    }
+    setDraft(null);
+    await load();
+    onChanged?.();
+  };
 
   const save = async () => {
     if (!draft || problem) return;
+    if (draft.courseId === TEMP) return saveTemp(draft);
+    if (!plan) return;
+    // 臨時授業を、LMS の授業の変更に切り替えて編集したとき: 授業の変更として新しく登録し、元の臨時授業を消す
+    const fromTemp = draft.id != null && draft.source === 'extra' ? draft.id : null;
+    // 編集中の授業の変更（臨時授業から切り替えたときは、新しく登録する）
+    const editingId = fromTemp != null ? undefined : draft.id;
     const courseId = Number(draft.courseId);
     const code = draft.courseCode || null;
     // 1 つの授業・1 日・1 対象につき 1 件。編集中ならその登録を、新しく登録するときは同じ授業・日の登録があれば置き換える
-    const existing = draft.id != null
-      ? rows?.find((r) => r.id === draft.id)
+    const existing = editingId != null
+      ? rows?.find((r) => r.id === editingId)
       : rows?.find((r) => r.course_id === courseId && (r.course_code ?? null) === code && r.date === draft.date);
     // 編集で授業・日・対象を変えて、ほかの登録と重なるとき
-    const clash = draft.id != null && rows?.find((r) => r.id !== draft.id && r.course_id === courseId && (r.course_code ?? null) === code && r.date === draft.date);
+    const clash = editingId != null && rows?.find((r) => r.id !== editingId && r.course_id === courseId && (r.course_code ?? null) === code && r.date === draft.date);
     if (clash) {
       toast.error(`${dateLabel(draft.date)} の${courseName(courseId)}には、ほかの変更が登録されています。先にそちらを削除してください。`);
       return;
     }
-    if (existing && draft.id == null && !window.confirm(`${dateLabel(draft.date)} の${courseName(courseId)}には、すでに変更（${KIND_LABEL[existing.kind]}）が登録されています。置き換えますか？`)) return;
+    if (existing && editingId == null && !window.confirm(`${dateLabel(draft.date)} の${courseName(courseId)}には、すでに変更（${KIND_LABEL[existing.kind]}）が登録されています。置き換えますか？`)) return;
     setSaving(true);
-    // 時限: 既定値の時限と同じなら空（既定値どおり）。補講は足す時限
-    const periods = draft.kind !== 'extra' && !periodsChanged ? null : selected;
-    // 時刻・教室: 既定値（補講は本来の時刻）と違う時限の、違うところだけ。教室も時限ごとに持つ
+    // 時限: 休講は休む時限（空ならその日の全時限）、補講は足す時限、変更はその日の時限（空なら既定値どおり）
+    const periods = plan.periods;
+    // 時刻・教室: 既定値（ほかの曜日は本来の時刻）と違う時限の、違うところだけ。教室も時限ごとに持つ
     const times: PeriodTimes = {};
-    if (draft.kind !== 'cancel') {
-      for (const p of selected) {
+    if (plan.kind !== 'cancel') {
+      for (const p of plan.periods ?? selected) {
         const t: { start?: string; end?: string; room?: string } = {};
         if (timeChanged(p, 'start') && draft.times[p]?.start) t.start = draft.times[p].start;
         if (timeChanged(p, 'end') && draft.times[p]?.end) t.end = draft.times[p].end;
@@ -206,7 +285,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       course_id: courseId,
       course_code: code,
       date: draft.date,
-      kind: draft.kind,
+      kind: plan.kind,
       periods,
       period_times: Object.keys(times).length ? times : null,
       // 教室は時限ごと（period_times の room）に入れるので、全体の教室は使わない
@@ -221,7 +300,19 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       toast.error(`登録できませんでした: ${dbErrorText(error)}`);
       return;
     }
+    if (fromTemp != null) await supabase.from('extra_classes').delete().eq('id', fromTemp);
     setDraft(null);
+    await load();
+    onChanged?.();
+  };
+
+  const removeTemp = async (row: ExtraRow) => {
+    if (!window.confirm(`${dateLabel(row.date)} の臨時授業「${row.name}」を削除しますか？`)) return;
+    const { error } = await supabase.from('extra_classes').delete().eq('id', row.id);
+    if (error) {
+      toast.error(`削除できませんでした: ${dbErrorText(error)}`);
+      return;
+    }
     await load();
     onChanged?.();
   };
@@ -247,16 +338,20 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     setDraft((d) => {
       if (!d) return d;
       let next = { ...d, ...patch };
-      if (courseChanged || 'courseCode' in patch || 'kind' in patch) {
-        const u = usualOf(courses.find((c) => String(c.course_id) === next.courseId), courseDefaults, next.courseCode);
-        // 変更・休講はいつもの時限をすべて選んだ状態から。補講は何も選ばない状態から
-        const periods = next.kind === 'extra' ? [] : [...(u?.periods ?? [])];
+      const temp = next.courseId === TEMP;
+      const u = temp ? null : usualOf(courses.find((c) => String(c.course_id) === next.courseId), courseDefaults, next.courseCode);
+      // 授業を選び直したら、日付をその授業のいつもの曜日のいちばん近い日にする（臨時授業は日付を変えない）
+      if (courseChanged && !temp) next = { ...next, date: nextDateOf(u?.wday ?? null, today) };
+      // 授業・対象を選び直したとき、日付がいつもの曜日とそうでない日のあいだで変わったときは、時限を入れ直す
+      const flipped = 'date' in patch && !temp && offDayOf(u, d.date) !== offDayOf(u, next.date);
+      if (courseChanged || 'courseCode' in patch || flipped) {
+        const periods = temp ? [] : startPeriodsOf(u, next.date);
+        const plainTimes = temp || offDayOf(u, next.date);
         next = {
           ...next,
           periods,
-          times: Object.fromEntries(periods.map((p) => [p, usualTimeOf(u, p, next.kind === 'extra')])),
+          times: Object.fromEntries(periods.map((p) => [p, usualTimeOf(u, p, plainTimes)])),
           rooms: Object.fromEntries(periods.map((p) => [p, usualRoomOf(u, p)])),
-          date: courseChanged && next.kind !== 'extra' ? nextDateOf(u?.wday ?? null, today) : next.date,
         };
       }
       return next;
@@ -266,21 +361,52 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   /** 登録済みの変更を編集する（登録した内容を、既定値に重ねてフォームに入れる） */
   const startEdit = (r: Row) => {
     const u = usualOf(courses.find((c) => c.course_id === r.course_id), courseDefaults, r.course_code ?? '');
-    const periods = [...(r.periods ?? u?.periods ?? [])].sort((a, b) => a - b);
+    const off = offDayOf(u, r.date);
+    const usualPeriods = u?.periods ?? [];
+    // 登録した内容を「その日の授業の時限」に直す（休講は外した時限を除く・補講はいつもの時限に足す）
+    const dayPeriods = r.kind === 'cancel'
+      ? (r.periods ? usualPeriods.filter((p) => !r.periods!.includes(p)) : [])
+      : r.kind === 'extra'
+        ? (off ? r.periods ?? [] : [...new Set([...usualPeriods, ...(r.periods ?? [])])])
+        : r.periods ?? usualPeriods;
+    const periods = [...dayPeriods].sort((a, b) => a - b);
     setDraft({
       id: r.id,
+      source: 'exception',
+      name: '',
       courseId: String(r.course_id),
       courseCode: r.course_code ?? '',
-      kind: r.kind,
       date: r.date,
       periods,
       times: Object.fromEntries(periods.map((p) => {
-        const base = usualTimeOf(u, p, r.kind === 'extra');
+        const base = usualTimeOf(u, p, off);
         const own = r.period_times?.[String(p)];
         return [p, { start: own?.start || base.start, end: own?.end || base.end }];
       })),
       // 時限ごとの教室 > 以前の形（変更全体の教室）> いつもの教室
       rooms: Object.fromEntries(periods.map((p) => [p, r.period_times?.[String(p)]?.room || r.classroom || usualRoomOf(u, p)])),
+      note: r.note ?? '',
+    });
+    requestAnimationFrame(() => document.getElementById('ex-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  /** 登録済みの臨時授業を編集する */
+  const startEditTemp = (r: ExtraRow) => {
+    const periods = [...r.periods].sort((a, b) => a - b);
+    setDraft({
+      id: r.id,
+      source: 'extra',
+      name: r.name,
+      courseId: TEMP,
+      courseCode: r.course_code ?? '',
+      date: r.date,
+      periods,
+      times: Object.fromEntries(periods.map((p) => {
+        const base = usualTimeOf(null, p, true);
+        const own = r.period_times?.[String(p)];
+        return [p, { start: own?.start || base.start, end: own?.end || base.end }];
+      })),
+      rooms: Object.fromEntries(periods.map((p) => [p, r.period_times?.[String(p)]?.room || r.classroom || ''])),
       note: r.note ?? '',
     });
     requestAnimationFrame(() => document.getElementById('ex-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -294,23 +420,60 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       return {
         ...d,
         periods: on ? d.periods.filter((x) => x !== p) : [...d.periods, p],
-        times: on ? d.times : { ...d.times, [p]: d.times[p] ?? usualTimeOf(usual, p, d.kind === 'extra') },
+        times: on ? d.times : { ...d.times, [p]: d.times[p] ?? usualTimeOf(usual, p, plain) },
         rooms: on ? d.rooms : { ...d.rooms, [p]: d.rooms[p] ?? usualRoomOf(usual, p) },
       };
     });
   };
   const setRoom = (p: number, value: string) => setDraft((d) => (d ? { ...d, rooms: { ...d.rooms, [p]: value } } : d));
   const setTime = (p: number, key: 'start' | 'end', value: string) =>
-    setDraft((d) => (d ? { ...d, times: { ...d.times, [p]: { ...(d.times[p] ?? usualTimeOf(usual, p, d.kind === 'extra')), [key]: value } } } : d));
+    setDraft((d) => (d ? { ...d, times: { ...d.times, [p]: { ...(d.times[p] ?? usualTimeOf(usual, p, plain)), [key]: value } } } : d));
 
   return (
     <div className="space-y-3">
       {/* 登録済み（今日以降） */}
-      {rows.length === 0 ? (
+      {rows.length === 0 && extraRows.length === 0 ? (
         <p className="text-sm text-fg-muted">これからの授業の変更はありません。</p>
       ) : (
         <ul className="divide-y divide-line border border-line rounded-lg">
-          {rows.map((r) => {
+          {/* 授業の変更と臨時授業を、日付の順に 1 つの一覧にする */}
+          {[...rows.map((r) => ({ date: r.date, ex: r, temp: undefined })), ...extraRows.map((r) => ({ date: r.date, ex: undefined, temp: r }))]
+            .sort((a, b) => a.date.localeCompare(b.date))
+            .map(({ ex: r, temp }) => {
+            if (temp) {
+              return (
+                <li key={`t${temp.id}`} className="flex items-start justify-between gap-3 px-4 py-2.5">
+                  <div className="min-w-0 text-sm">
+                    <p className="flex items-center gap-2">
+                      <span className={`flex-shrink-0 inline-flex items-center h-5 px-2 rounded-full border text-xs font-bold ${TEMP_CLASS}`}><span className="pill-text">臨時</span></span>
+                      <span className="font-semibold text-fg truncate">{temp.name}</span>
+                    </p>
+                    <p className="mt-1 text-fg-muted">
+                      <span className="font-semibold text-fg tabular-nums">{dateLabel(temp.date)}</span>
+                      {[
+                        `${[...temp.periods].sort((a, b) => a - b).join('・')}限`,
+                        Object.values(temp.period_times ?? {}).some((t) => t.start || t.end) && `時刻 ${Object.entries(temp.period_times ?? {})
+                          .filter(([, t]) => t.start || t.end)
+                          .sort(([a], [b]) => Number(a) - Number(b))
+                          .map(([p, t]) => `${p}限 ${t.start ?? ''}〜${t.end ?? ''}`).join('・')}`,
+                        Object.values(temp.period_times ?? {}).some((t) => t.room) && `教室 ${Object.entries(temp.period_times ?? {})
+                          .filter(([, t]) => t.room)
+                          .sort(([a], [b]) => Number(a) - Number(b))
+                          .map(([p, t]) => `${p}限 ${t.room}`).join('・')}`,
+                        temp.classroom && `教室 ${temp.classroom}`,
+                        targetName(temp.course_code) && `対象 ${targetName(temp.course_code)}`,
+                        temp.note,
+                      ].filter(Boolean).map((t) => <span key={String(t)}><span className="mx-1.5 text-fg-subtle">·</span>{t}</span>)}
+                    </p>
+                  </div>
+                  <span className="flex-shrink-0 flex items-center gap-1">
+                    <button type="button" aria-label="編集" onClick={() => startEditTemp(temp)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
+                    <button type="button" aria-label="削除" onClick={() => removeTemp(temp)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
+                  </span>
+                </li>
+              );
+            }
+            if (!r) return null;
             // 時限: 登録した時限、なければ既定値の時限（実際の時限を出す）
             const ps = r.periods?.length ? r.periods : usualOf(courses.find((c) => c.course_id === r.course_id), courseDefaults, r.course_code ?? '')?.periods ?? [];
             return (
@@ -358,12 +521,13 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
         </button>
       ) : (
         <div id="ex-form" className="scroll-mt-20 rounded-lg bg-surface-2 px-4 py-3 space-y-3">
-          {draft.id != null && <p className="text-sm font-bold text-fg">変更を編集</p>}
+          {draft.id != null && <p className="text-sm font-bold text-fg">{draft.source === 'extra' ? '臨時授業を編集' : '変更を編集'}</p>}
           {/* 1. 授業（選ぶと、いつもの授業の内容が下の欄に入る） */}
           <div>
             <label htmlFor="ex-course" className="block text-sm font-semibold text-fg mb-1">授業</label>
             <select id="ex-course" value={draft.courseId} onChange={(e) => changeDraft({ courseId: e.target.value }, true)} className={`${inputClass} w-full max-w-md`}>
               <option value="">選んでください</option>
+              <option value={TEMP}>LMS にない授業（臨時授業）</option>
               {/* 授業ではない名目上のコースは選べない */}
               {courses
                 .filter((c) => !courseDefaults.some((d) => d.course_id === c.course_id && d.course_code === null && d.not_a_class))
@@ -371,9 +535,19 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
             </select>
           </div>
 
+          {/* 臨時授業: 授業名（LMS にないので名前を入れる） */}
+          {isTemp && (
+            <div>
+              <label htmlFor="ex-name" className="block text-sm font-semibold text-fg mb-1">授業名</label>
+              <input id="ex-name" value={draft.name} maxLength={100} onChange={(e) => changeDraft({ name: e.target.value })} placeholder="例: 臨時ゼミ" className={`${inputClass} w-full max-w-md`} />
+              <p className="mt-1 text-xs text-fg-subtle">対象の学生の時間割・授業前の通知・カレンダー連携に「臨時」として出ます。</p>
+            </div>
+          )}
+
           {draft.courseId && (
             <>
-              {/* いつもの授業（時間割として決まっているもの。ここから変える） */}
+              {/* いつもの授業（時間割として決まっているもの。ここから変える）。臨時授業にはない */}
+              {!isTemp && (
               <div className="rounded-md border border-line bg-surface px-3 py-2 text-sm">
                 <p className="font-semibold text-fg">
                   既定値：
@@ -401,10 +575,9 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                 )}
               </div>
 
-              {/* 2. 種類 */}
-              <Segmented label="種類" options={KIND_OPTIONS} value={draft.kind} onChange={(kind) => changeDraft({ kind })} />
+              )}
 
-              {/* 3. 日付・時限・対象 */}
+              {/* 2. 日付・対象（種類は選ばない。入れた内容から決まる） */}
               <div className="flex flex-wrap gap-4">
                 <div>
                   <label htmlFor="ex-date" className="block text-sm font-semibold text-fg mb-1">日付</label>
@@ -420,12 +593,12 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                 </div>
               </div>
               {offDay && usual?.wday && (
-                <p className="text-xs text-warn font-semibold">この日は{WEEKDAY_LABELS[usual.wday]}曜ではありません（既定値では授業がない日です）。別の日に授業を足すときは「補講・振替」を選んでください。</p>
+                <p className="text-xs text-warn font-semibold">この日は{WEEKDAY_LABELS[usual.wday]}曜ではありません（既定値では授業がない日です）。選んだ時限が補講・振替になります。</p>
               )}
 
-              {/* 4. 時限（コースの既定値と同じボタン）。変更・休講はいつもの時限が選ばれた状態から */}
+              {/* 3. その日の授業の時限（コースの既定値と同じボタン）。いつもの曜日なら、いつもの時限が選ばれた状態から */}
               <fieldset>
-                <legend className="text-sm font-semibold text-fg mb-1">時限{draft.kind === 'extra' ? '（補講を行う時限）' : ''}</legend>
+                <legend className="text-sm font-semibold text-fg mb-1">{isTemp ? '時限' : 'この日の授業の時限'}</legend>
                 <div className="flex flex-wrap gap-1.5">
                   {[1, 2, 3, 4, 5, 6].map((p) => {
                     const on = draft.periods.includes(p);
@@ -439,18 +612,17 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                     );
                   })}
                 </div>
-                {draft.kind === 'change' && <p className="mt-1 text-xs text-fg-subtle">既定値の時限が選ばれています。その日の授業の時限に選び直してください（例: 2 限 → 4 限に動かすなら 2 を外して 4 を選ぶ）。</p>}
-                {draft.kind === 'cancel' && <p className="mt-1 text-xs text-fg-subtle">既定値の時限が選ばれています。一部の時限だけ休むときは、ほかの時限を外してください。</p>}
+                {!isTemp && !offDay && <p className="mt-1 text-xs text-fg-subtle">既定値の時限が選ばれています。すべて外すと休講、一部を外すとその時限だけ休講、足すと補講になります。時限を動かすときは、元の時限を外して新しい時限を選んでください（例: 2 限 → 4 限）。</p>}
               </fieldset>
 
-              {/* 5. 時刻（時限ごと。いつもの時刻が入っている）と教室。変えたところだけ登録する */}
-              {draft.kind !== 'cancel' && selected.length > 0 && (
+              {/* 4. 時刻（時限ごと。いつもの時刻が入っている）と教室。変えたところだけ登録する */}
+              {selected.length > 0 && (
                 <fieldset>
                   <legend className="text-sm font-semibold text-fg mb-1">時刻・教室</legend>
                   <div className="space-y-1.5">
                     {selected.map((p) => {
-                      const t = draft.times[p] ?? usualTimeOf(usual, p, draft?.kind === 'extra');
-                      const u = usualTimeOf(usual, p, draft?.kind === 'extra');
+                      const t = draft.times[p] ?? usualTimeOf(usual, p, plain);
+                      const u = usualTimeOf(usual, p, plain);
                       return (
                         // 1 行目: 時限と時刻、2 行目: 教室（時限ごと）と既定値
                         <div key={p} className="space-y-1">
@@ -471,13 +643,19 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                   </div>
                 </fieldset>
               )}
-              {draft.kind !== 'cancel' && <p className="text-xs text-fg-subtle">既定値と違う欄は黄色になります。登録されるのは、既定値と違うところだけです。</p>}
+              {!isTemp && <p className="text-xs text-fg-subtle">既定値と違う欄は黄色になります。登録されるのは、既定値と違うところだけです。</p>}
 
               <div>
                 <label htmlFor="ex-note" className="block text-sm font-semibold text-fg mb-1">メモ（任意。時間割に出ます）</label>
                 <input id="ex-note" value={draft.note} maxLength={200} onChange={(e) => changeDraft({ note: e.target.value })} placeholder="例: 第5回の振替" className={`${inputClass} w-full`} />
               </div>
             </>
+          )}
+          {/* 入れた内容から決まった種類（間違いに気づけるように） */}
+          {!problem && (plan || isTemp) && (
+            <p className="text-sm text-fg">
+              この内容は<span className="font-bold">「{isTemp ? '臨時授業' : planLabel(plan!.kind, plan!.periods)}」</span>として登録されます
+            </p>
           )}
           {problem && <p role="alert" className="text-xs text-down font-semibold">{problem}</p>}
           <div className="flex justify-end gap-2">

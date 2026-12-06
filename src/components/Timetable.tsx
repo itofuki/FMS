@@ -499,19 +499,24 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: 
       {/* スマホでも5日分が1画面に収まるよう、最小幅は付けない。科目名は2行まで出し、超える分は「…」で省く（全文はマスの title で見られる） */}
       <div className="grid gap-1 sm:gap-2" style={{ gridTemplateColumns: 'auto repeat(5, minmax(0, 1fr))' }}>
         <div />
-        {WEEKDAYS.map(d => (
-          <div key={d} className="flex flex-col items-center pb-1 min-w-0">
-            <span className={`flex flex-col items-center px-2 sm:px-2.5 py-0.5 rounded-full ${d === today ? 'bg-accent-solid text-on-accent' : 'text-fg-muted'}`}>
-              <span className="text-sm font-bold leading-tight">{WEEKDAY_LABELS[d]}</span>
-              {/* 日付（休講・補講は日付ごとに変わるため） */}
-              <span className="text-[10px] leading-tight tabular-nums opacity-80">{Number(dates[d].slice(5, 7))}/{Number(dates[d].slice(8, 10))}</span>
-            </span>
-            {/* 休み（長期休み・休校日）の日は、その名前を小さく出す */}
-            {breakOn(breaks, dates[d]) && (
-              <span className="mt-0.5 max-w-full truncate text-[10px] sm:text-xs font-bold text-fg-muted" title={breakOn(breaks, dates[d])!.name}>{breakOn(breaks, dates[d])!.name}</span>
-            )}
-          </div>
-        ))}
+        {WEEKDAYS.map(d => {
+          const md = `${Number(dates[d].slice(5, 7))}/${Number(dates[d].slice(8, 10))}`;
+          const brk = breakOn(breaks, dates[d]);
+          return (
+            <div key={d} className="flex justify-center pb-1 min-w-0">
+              <span
+                className={`flex flex-col items-center max-w-full px-2 sm:px-2.5 py-0.5 rounded-full ${d === today ? 'bg-accent-solid text-on-accent' : 'text-fg-muted'}`}
+                title={brk ? `${md} ${brk.name}（${breakPeriodLabel(brk)}）` : undefined}
+              >
+                <span className="text-sm font-bold leading-tight">{WEEKDAY_LABELS[d]}</span>
+                {/* 日付（休講・補講は日付ごとに変わるため）。休み（長期休み・休校日）の日は、日付の代わりに休みの名前（見出しの高さを変えない） */}
+                {brk
+                  ? <span className="max-w-full truncate text-[10px] leading-tight font-bold">{brk.name}</span>
+                  : <span className="text-[10px] leading-tight tabular-nums opacity-80">{md}</span>}
+              </span>
+            </div>
+          );
+        })}
         {PERIODS.map(p => (
           <React.Fragment key={p.period}>
             <div className="pr-0.5 sm:pr-2 flex flex-col items-end justify-center">
