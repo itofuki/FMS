@@ -12,8 +12,6 @@ import ChapterFrame, { CENTER_PANEL, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from '
 type Guide = {
   title: string;
   description: string;
-  isNew?: boolean;
-  meta: string;
   /** 見出しの横のアイコン */
   icon?: string;
   /** 本文 */
@@ -24,8 +22,6 @@ const GUIDES: Guide[] = [
   {
     title: 'LMS の2段階認証を自動入力する',
     description: 'ログインのたびに、2段階認証のコードが自動で入るようにします。',
-    isNew: true,
-    meta: '設定は約5分',
     icon: '/images/tips/totp-autofill-icon.png',
     body: <LmsFastLoginGuide />,
   },
@@ -50,11 +46,7 @@ export default function Tips() {
         <ul className={`${CENTER_PANEL} flex flex-col`}>
           {GUIDES.map(guide => (
             <li key={guide.title} className="px-4 sm:px-5 py-5 border-b border-line">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                {guide.isNew && <span className="inline-flex items-center h-5 px-2 rounded-full bg-accent-soft text-accent text-xs font-bold"><span className="pill-text">NEW</span></span>}
-                <span className="text-fg-muted">{guide.meta}</span>
-              </div>
-              <h3 className="mt-2 flex items-start gap-2 text-lg sm:text-xl font-bold text-fg leading-snug">
+              <h3 className="flex items-start gap-2 text-lg sm:text-xl font-bold text-fg leading-snug">
                 {guide.icon && <img src={guide.icon} alt="" className="flex-shrink-0 mt-0.5 w-6 h-6" />}
                 {guide.title}
               </h3>
