@@ -3,6 +3,9 @@
 import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { dbErrorText } from '../lib/dbError';
 import { supabase } from '../lib/supabaseClient';
+import { ExplanationBox, ResultBanner } from './QuizParts';
+import { FeSession } from './DailyQuestion';
+import { EXAM_NAME as FE_EXAM_NAME, useFeDecks, type FeDeckKey } from '../hooks/useDailyQuestion';
 import ChapterFrame, { CENTER_PANEL, LIST_GROUP, LIST_GROUP_HEADING, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
 import { PageSkeleton } from './Skeleton';
 import { FiCheckSquare, FiCheck, FiX, FiPlus, FiEdit2, FiTrash2, FiTool, FiArrowLeft, FiRefreshCw, FiHelpCircle, FiInbox, FiChevronRight, FiCheckCircle, FiXCircle, FiImage } from 'react-icons/fi';
@@ -63,26 +66,6 @@ const shuffle = <T,>(items: T[]): T[] => {
 
 type View = 'subjects' | 'session' | 'result';
 
-const ResultBanner: React.FC<{ correct: boolean }> = ({ correct }) => (
-  <div
-    className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2 sm:px-4 sm:py-3 font-bold text-base sm:text-lg animate-in fade-in zoom-in-95 duration-300 ${
-      correct
-        ? 'border-accent bg-accent-soft text-accent'
-        : 'border-down bg-down-soft text-down'
-    }`}
-  >
-    {correct ? <FiCheckCircle size={22} /> : <FiXCircle size={22} />}
-    {correct ? '正解！' : '不正解...'}
-  </div>
-);
-
-const ExplanationBox: React.FC<{ explanation: string }> = ({ explanation }) => (
-  <div className="rounded-xl border border-line bg-surface-2/60 p-3 sm:p-4 animate-in fade-in duration-300">
-    <p className="text-xs font-bold text-accent mb-1">解説</p>
-    <p className="text-sm text-fg whitespace-pre-wrap break-words">{explanation}</p>
-  </div>
-);
-
 const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
   const queryClient = useQueryClient();
 
@@ -112,6 +95,10 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
   // 穴埋め: 入力中の答え（答え合わせの結果は frAnswered に入れる）
   const [fbInput, setFbInput] = useState('');
   const [results, setResults] = useState<boolean[]>([]);
+  // 基本情報技術者試験（今日の1問・この1週間の問題）。選んでいる問題集
+  const feDecks = useFeDecks();
+  const [feDeckKey, setFeDeckKey] = useState<FeDeckKey | null>(null);
+  const feDeck = feDecks.find(d => d.key === feDeckKey);
 
   // --- データ取得 ---
   const { currentUser, userRole, isLoading: isLoadingProfile } = useUserProfile();
@@ -381,7 +368,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
   const correctCount = results.filter(Boolean).length;
 
   // 科目選択の一覧（管理者モードでないとき）は、外側のカードを付けずに課題ページと同じ2列にする
-  const isSubjectList = !(isAdminMode && userRole === 'admin') && view === 'subjects';
+  const isSubjectList = !(isAdminMode && userRole === 'admin') && view === 'subjects' && !feDeck;
   const adminToggle = (
           // 課題ページと同じく、管理者モードはひと目で分かるよう黄色
           <button
@@ -409,7 +396,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
         bare={isSubjectList}
         meta={isAdminMode
           ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400 text-slate-900 text-xs font-bold"><FiTool size={12} />管理者モード</span>
-          : isSubjectList ? <span>問題集 <span className="font-bold text-fg">{decks.length}</span>セット</span> : undefined}
+          : isSubjectList ? <span>問題集 <span className="font-bold text-fg">{decks.length + feDecks.length}</span>セット</span> : undefined}
         actions={userRole === 'admin' && adminToggle}
       >
         <div className="w-full flex flex-col gap-6">
@@ -625,7 +612,10 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
             </div>
           ) : (
             <>
-              {view === 'subjects' && (
+              {/* 基本情報技術者試験の問題集を解いているとき */}
+              {feDeck && <FeSession deck={feDeck} onBack={() => setFeDeckKey(null)} />}
+
+              {!feDeck && view === 'subjects' && (
                 // 課題ページと同じく「科目ごとの小見出し＋1件ずつのカード」、広い画面では右に概要の列
                 <div className={PAGE_GRID}>
                   <aside className={SIDE_WIDGET}>
@@ -645,12 +635,47 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
 
                   {/* 真ん中の列: 白い 1 枚の面に、科目ごとの小見出しと問題集の行 */}
                   <div className={CENTER_PANEL}>
-                    {decks.length === 0 ? (
+                    {/* 基本情報技術者試験（今日の1問・この1週間の問題）。ほかの科目と同じ形で並べる */}
+                    {feDecks.length > 0 && (
+                      <section className={LIST_GROUP}>
+                        <h3 className={LIST_GROUP_HEADING}>
+                          <span className="w-1 h-4 rounded-full bg-accent" aria-hidden="true" />
+                          {FE_EXAM_NAME}
+                          <span className="text-sm font-normal text-fg-muted">{feDecks.length}セット</span>
+                        </h3>
+                        <ul className="flex flex-col">
+                          {feDecks.map(deck => (
+                            <li key={deck.key}>
+                              <button
+                                onClick={() => setFeDeckKey(deck.key)}
+                                className="group w-full flex items-center gap-4 px-4 sm:px-5 py-4 border-b border-line hover:bg-surface-2 transition-colors text-left"
+                              >
+                                <FiHelpCircle className="text-accent flex-shrink-0" size={22} />
+                                <span className="flex-1 min-w-0">
+                                  <span className={`inline-block text-xs px-1.5 py-0.5 rounded border ${QUESTION_SET_BADGE_CLASSES.past_exam}`}>
+                                    {QUESTION_SET_LABELS.past_exam}
+                                  </span>
+                                  <span className="block mt-1 text-base font-bold text-fg leading-snug truncate">{deck.title}</span>
+                                  <span className="block mt-0.5 text-sm text-fg-muted truncate">
+                                    {deck.questions.length}問{deck.status && `・${deck.status}`}
+                                  </span>
+                                </span>
+                                <span className="flex-shrink-0 inline-flex items-center gap-1 h-9 px-3 rounded-full bg-accent-soft text-accent group-hover:bg-accent-solid group-hover:text-on-accent transition-colors">
+                                  <span className="pill-text text-sm font-bold">始める</span>
+                                  <FiChevronRight size={16} />
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+                    {decks.length === 0 ? (feDecks.length > 0 ? null : (
                       <div className="text-center py-16 px-4">
                         <FiInbox size={28} className="mx-auto text-fg-subtle mb-2" />
                         <p className="text-fg-muted text-sm">まだ出題できる科目はありません</p>
                       </div>
-                    ) : (
+                    )) : (
                       Array.from(new Map(decks.map(d => [d.subjectId, d.subjectName])).entries()).map(([subjectId, subjectName]) => {
                         const subjectDecks = decks.filter(d => d.subjectId === subjectId);
                         return (

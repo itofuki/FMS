@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Link, useSearchParams } from 'react-router-dom';
 import { FiArrowRight, FiExternalLink, FiClock, FiCoffee, FiCheckCircle, FiAlertTriangle, FiMapPin, FiUser, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
+import { DailyQuestionCard } from './DailyQuestion';
 import ChapterFrame, { CENTER_PANEL, LIST_GROUP, LIST_GROUP_HEADING, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
 import { supabase } from '../lib/supabaseClient';
 import CourseDetail from './CourseDetail';
@@ -951,9 +952,15 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
       <div className={PAGE_GRID}>
         {/* 右の列（スマホでは見出しのすぐ下）: 授業中・次の授業。週の表のときは出さない（表を広く使う）。
             通知から来たときの出席の選択・QR の読み取りはこの中で扱うので、消さずに隠すだけにする */}
-        <aside data-attend-card className={`${SIDE_WIDGET} ${isWeeklyView || showCourses ? '!hidden' : 'hidden lg:block'}`}>
-          <NextClassCard subjects={todaySubjects.filter(x => x.status !== 'cancel')} now={now} attendance={attendance} onShowToday={showToday} holiday={todayBreak} />
-        </aside>
+        <div className="lg:order-2 lg:sticky lg:top-3 flex flex-col gap-3">
+          <aside data-attend-card className={`${SIDE_WIDGET} ${isWeeklyView || showCourses ? '!hidden' : 'hidden lg:block'}`}>
+            <NextClassCard subjects={todaySubjects.filter(x => x.status !== 'cancel')} now={now} attendance={attendance} onShowToday={showToday} holiday={todayBreak} />
+          </aside>
+          {/* 今日の1問（基本情報技術者試験）。スマホでは今日の授業の下に出す */}
+          <aside className={`lg:order-3 rounded-2xl bg-surface-2 dark:bg-bg overflow-hidden ${isWeeklyView || showCourses ? '!hidden' : 'hidden lg:block'}`}>
+            <DailyQuestionCard variant="side" />
+          </aside>
+        </div>
         {/* 真ん中の列: 白い 1 枚の面に、今日の授業（区切り線）または週の表 */}
         <div className={CENTER_PANEL}>
           {lmsIssue && <div className="px-3 pt-3"><LmsIssueNotice issue={lmsIssue} /></div>}
@@ -984,7 +991,11 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
               <WeekGrid weeklySubjects={shownWeek} now={now} dates={shownDates} isCurrentWeek={weekOffset === 0} breaks={shownBreaks} />
             </>
           ) : (
-            <TodayTimeline subjects={todaySubjects} now={now} attendance={attendance} holiday={todayBreak} />
+            <>
+              <TodayTimeline subjects={todaySubjects} now={now} attendance={attendance} holiday={todayBreak} />
+              {/* 今日の1問（スマホ）。広い画面では右の列に出す */}
+              <section className={`${LIST_GROUP} lg:hidden`}><DailyQuestionCard variant="section" /></section>
+            </>
           )}
         </div>
       </div>

@@ -16,6 +16,7 @@ export type WhatsNew = {
 
 export const WHATS_NEW: WhatsNew[] = [
   { menuId: 'tips', date: '2026-12-06', title: '便利ガイド: LMS の2段階認証を自動入力する' },
+  { menuId: 'test-prep', date: '2026-12-06', title: 'テスト対策: 今日の1問（基本情報技術者試験）' },
 ];
 
 /** 点を出す日数 */
