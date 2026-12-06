@@ -148,7 +148,7 @@ function LmsKeyFigure() {
         <div className="mt-2 sm:ml-[3.25rem] rounded border border-line divide-y divide-line">
           <div className="flex items-center gap-2 px-2 py-1.5">
             <span className="w-14 flex-shrink-0 text-fg-muted">秘密鍵:</span>
-            <Target><span className="inline-flex items-center h-6 px-1.5 rounded bg-accent-soft font-mono italic tracking-wider whitespace-nowrap">JBSW Y3DP EHPK 3PXP</span></Target>
+            <Target><span className="inline-flex items-center h-6 px-1.5 rounded bg-accent-soft font-mono italic tracking-wider whitespace-nowrap">XXXX XXXX XXXX XXXX</span></Target>
           </div>
           {/* 秘密鍵をなぞって選び、コピーする */}
           <div className="flex items-center gap-1.5 px-2 py-1.5 bg-accent-soft/60">
@@ -178,17 +178,18 @@ function AddFigure() {
 
 function KeyFigure() {
   return (
-    <Frame label="アカウントを追加する画面">
+    <Frame label="アカウントを追加する画面（URL の欄の右端のボタンで、入れる URL をコピーできる）">
       <div className="rounded-md bg-surface border border-line">
         <div className="px-3 py-2 border-b border-line font-bold">アカウントを追加</div>
         <div className="p-3 space-y-2.5">
           <div>
             <p className="font-semibold mb-1">TOTPシークレットキー</p>
-            <Target className="block"><span className={`${FIELD} font-mono tracking-wider`}>JBSW Y3DP EHPK 3PXP …</span></Target>
+            <Target className="block"><span className={`${FIELD} font-mono tracking-wider`}>XXXX XXXX XXXX XXXX</span></Target>
           </div>
           <div>
             <p className="font-semibold mb-1">自動入力するページのURL</p>
-            <Target className="block"><span className={FIELD}><span className="truncate">{MFA_URL}</span></span></Target>
+            {/* 入れる URL。図の中でも、右端のボタンで実際にコピーできる */}
+            <Target className="block select-text"><CopyField value={MFA_URL} /></Target>
           </div>
           <Target className="block"><span className={BUTTON}>保存</span></Target>
         </div>
@@ -253,17 +254,32 @@ function CopyField({ value }: { value: string }) {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
+      toast.success('コピーしました');
       setTimeout(() => setCopied(false), 2000);
     } catch {
       toast.error('コピーできませんでした。URL をなぞって選び、コピーしてください。');
     }
   };
+  // よくある形: 読み取り専用の入力欄と、右端のコピーのアイコン（押すとチェックの印に変わる）。欄を押すと全体が選ばれる。
+  // 図の中でここだけ実際に使えるので、アクセント色で目立たせる
   return (
-    <span className="mt-1.5 flex items-stretch max-w-md rounded-md border border-line overflow-hidden">
-      <code className="flex-1 min-w-0 px-2 py-1.5 bg-surface-2 text-[13px] text-fg font-mono break-all select-all">{value}</code>
-      <button type="button" onClick={copy}
-        className="flex-shrink-0 inline-flex items-center gap-1 px-3 border-l border-line bg-surface text-sm font-bold text-accent hover:bg-accent-soft transition-colors">
-        {copied ? <><FiCheck size={14} aria-hidden="true" />コピーしました</> : <><FiCopy size={14} aria-hidden="true" />コピー</>}
+    <span className="block relative">
+      <input
+        type="text"
+        readOnly
+        value={value}
+        aria-label="LMS の2段階認証のページの URL"
+        onFocus={(e) => e.currentTarget.select()}
+        className="block w-full h-7 pl-2 pr-8 rounded-md border border-accent bg-accent-soft text-xs font-semibold text-accent truncate focus:outline-none"
+      />
+      <button
+        type="button"
+        onClick={copy}
+        aria-label={copied ? 'コピーしました' : 'URL をコピー'}
+        title={copied ? 'コピーしました' : 'コピー'}
+        className="absolute right-0.5 top-0.5 w-6 h-6 rounded flex items-center justify-center text-accent hover:bg-surface transition-colors"
+      >
+        {copied ? <FiCheck size={14} aria-hidden="true" /> : <FiCopy size={14} aria-hidden="true" />}
       </button>
     </span>
   );
@@ -317,13 +333,8 @@ const PC_STEPS: Step[] = [
   { title: '拡張機能に登録する', path: ['拡張機能のアイコン', 'アカウントを追加'], figure: <AddFigure /> },
   {
     title: '秘密鍵と URL を入れて保存',
-    path: ['シークレットキーに貼り付け（Ctrl + V）', '下の URL をコピー', '拡張機能のアイコンを押して URL の欄に貼り付け', '保存'],
-    note: (
-      <>
-        <CopyField value={MFA_URL} />
-        <span className="block mt-1.5">URL をコピーしに来ると拡張機能の画面は閉じますが、アイコンを押せば入力の続きから開きます。</span>
-      </>
-    ),
+    path: ['シークレットキーに貼り付け（Ctrl + V）', '図の URL の欄の右端のボタンでコピー', '拡張機能のアイコンを押して URL の欄に貼り付け', '保存'],
+    note: 'URL をコピーしに来ると拡張機能の画面は閉じますが、アイコンを押せば入力の続きから開きます。',
     figure: <KeyFigure />,
   },
   { title: 'LMS にコードを入れて保存', path: ['拡張機能のコードを押す（コピー）', '認証コードに貼り付け', '変更を保存する'], figure: <CopyFigure /> },
