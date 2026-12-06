@@ -112,7 +112,7 @@ export default function CalendarFeedSettings({ userId }: { userId: string }) {
       <ul className="text-sm text-fg-muted leading-relaxed list-disc pl-5 space-y-1">
         <li><span className="font-semibold text-warn">この URL を知っている人は、あなたの時間割と締切を見られます。</span>人に教えないでください。</li>
         <li>締切は FMS を開いたときに更新されます。カレンダーへの反映は、カレンダーアプリの更新間隔（数時間〜1日）しだいです。</li>
-        <li>休講や祝日は反映されません。</li>
+        <li>休講・補講や長期休みは、管理者が FMS に登録したものが反映されます（登録されていない祝日は反映されません）。</li>
       </ul>
 
       <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyExceptionsForDate, wdayOfDate, type ClassException } from './exceptions';
+import { applyExceptionsForDate, breakOn, wdayOfDate, type ClassException } from './exceptions';
 
 const rows = [
   { id: 1, name: 'ソリューション開発', wday: 'Wed', period: 1, classroom: '361', start_time: '09:30', end_time: '11:00' },
@@ -58,5 +58,19 @@ describe('イレギュラーな授業回の当てはめ（1 授業・1 日につ
     const day = applyExceptionsForDate(rows, [ex({ kind: 'extra', course_id: 3, name: '線形代数', periods: [4, 5] })], '2026-11-25');
     expect(day.map(key)).toEqual(['1-1', '1-2', '2-3', '3-4', '3-5']);
     expect(day[3]).toMatchObject({ wday: 'Wed', classroom: '342', exception: 'extra' });
+  });
+});
+
+describe('休み（長期休み・休校日）', () => {
+  const winter = { id: 1, name: '冬休み', start_date: '2026-11-25', end_date: '2026-11-25', note: null };
+  it('両端の日を含む', () => {
+    expect(breakOn([winter], '2026-11-25')).toBe(winter);
+    expect(breakOn([winter], '2026-11-26')).toBeUndefined();
+  });
+  it('休みの日は、いつもの授業をなくし、補講・臨時授業だけを残す', () => {
+    expect(applyExceptionsForDate(rows, [], '2026-11-25', [winter])).toEqual([]);
+    const day = applyExceptionsForDate(rows, [ex({ kind: 'extra', course_id: 3, name: '線形代数', periods: [2] })], '2026-11-25', [winter]);
+    expect(day.map(key)).toEqual(['3-2']);
+    expect(day[0]).toMatchObject({ classroom: '342', exception: 'extra' });
   });
 });

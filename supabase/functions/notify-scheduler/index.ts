@@ -6,7 +6,7 @@ import { sendToUser } from "../_shared/push.ts";
 import {
   classUrl, dueClasses, formatRemaining, isDeadlineReminderDue, isNearAnyClassStart, toJst,
 } from "../_shared/reminders.ts";
-import { applyExceptionsForDate, type ClassException } from "../_shared/exceptions.ts";
+import { applyExceptionsForDate, type ClassException, type SchoolBreak } from "../_shared/exceptions.ts";
 
 const schedulerSecret = Deno.env.get("NOTIFY_SCHEDULER_SECRET");
 
@@ -113,8 +113,12 @@ async function runClassReminders(supabase: SupabaseClient, now: Date) {
     // 今日のイレギュラーな授業回（休講・変更・補講）を当てはめてから、開始前の授業を探す
     const { data: exceptions, error: exListError } = await supabase.rpc("get_class_exceptions", { p_user_id: user_id, p_from: today, p_to: today });
     if (exListError) console.error(`イレギュラーな授業回の取得に失敗 (${user_id}):`, exListError);
+    // 休み（長期休み・休校日）の日は、いつもの授業を知らせない（補講・臨時授業は知らせる）
+    const { data: breaks, error: breakError } = await supabase.rpc("get_school_breaks", { p_user_id: user_id, p_from: today, p_to: today });
+    if (breakError) console.error(`休みの取得に失敗 (${user_id}):`, breakError);
     const todayRows = applyExceptionsForDate(
       (timetable as TimetableRow[] | null) ?? [], (exceptions as ClassException[] | null) ?? [], today,
+      (breaks as SchoolBreak[] | null) ?? [],
     ) as TimetableRow[];
     // 開始時刻は授業ごと（管理者が調整していればその時刻）
     for (const { row: subject, date, startLabel } of dueClasses(now, todayRows)) {

@@ -3,7 +3,7 @@
 // 時刻はすべて UTC（末尾 Z）で書き出す。授業の時刻は JST で定義し、ここで UTC に直す。
 
 import { LMS_BASE, PERIOD_TIMES } from "./reminders.ts";
-import { applyExceptionsForDate, type ClassException, type TimetableRowLike } from "./exceptions.ts";
+import { applyExceptionsForDate, type ClassException, type SchoolBreak, type TimetableRowLike } from "./exceptions.ts";
 
 export { PERIOD_TIMES };
 
@@ -67,12 +67,14 @@ export function buildCalendar(opts: {
   deadlines: CalendarDeadline[];
   /** イレギュラーな授業回（休講・時刻や教室の変更・補講） */
   exceptions?: ClassException[];
+  /** 休み（長期休み・休校日）。その日はいつもの授業を入れず、終日の予定として休みを入れる */
+  breaks?: SchoolBreak[];
   /** 授業を何週間前から入れるか */
   weeksBefore?: number;
   /** 授業を何週間先まで入れるか */
   weeksAfter?: number;
 }): string {
-  const { now, classes, deadlines, exceptions = [], weeksBefore = 1, weeksAfter = 8 } = opts;
+  const { now, classes, deadlines, exceptions = [], breaks = [], weeksBefore = 1, weeksAfter = 8 } = opts;
   const stamp = icsTime(now);
   const lines: string[] = [
     "BEGIN:VCALENDAR",
@@ -87,7 +89,8 @@ export function buildCalendar(opts: {
   ];
 
   // 授業: 今週の月曜から数えて weeksBefore 週前〜weeksAfter 週先まで、平日ごとにその日の授業を入れる。
-  // その日のイレギュラーな授業回（休講・時刻や教室の変更・補講）があれば当てはめる（祝日は分からないため入ったままになる）
+  // その日のイレギュラーな授業回（休講・時刻や教室の変更・補講）があれば当てはめる。
+  // 管理者が登録した休みの日は、いつもの授業を入れない（登録していない祝日は分からないため入ったままになる）
   const today = jstMidnight(now.getTime());
   const jstDow = new Date(today + JST_MS).getUTCDay(); // 0=日
   const monday = today - ((jstDow + 6) % 7) * DAY_MS;
@@ -100,7 +103,7 @@ export function buildCalendar(opts: {
       const day = monday + (w * 7 + i) * DAY_MS;
       const ymd = jstYmd(day);
       const date = `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`;
-      const rows = applyExceptionsForDate(classes as TimetableRowLike[], exceptions, date);
+      const rows = applyExceptionsForDate(classes as TimetableRowLike[], exceptions, date, breaks);
       for (const c of rows) {
         const base = PERIOD_TIMES.find((p) => p.period === c.period);
         if (!base) continue;
@@ -129,6 +132,27 @@ export function buildCalendar(opts: {
         );
       }
     }
+  }
+
+  // 休み: 終日の予定（最後の日の翌日まで。DTEND は含まない日付）。予定の時間帯は埋めない
+  const dateOnly = (ymd: string) => ymd.replace(/-/g, "");
+  const nextDay = (ymd: string) => {
+    const [y, m, d] = ymd.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  };
+  for (const b of breaks) {
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:break-${b.id}@fms-iput.app`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${dateOnly(b.start_date)}`,
+      `DTEND;VALUE=DATE:${dateOnly(nextDay(b.end_date))}`,
+      `SUMMARY:${escapeText(b.name)}`,
+      ...(b.note ? [`DESCRIPTION:${escapeText(b.note)}`] : []),
+      "CATEGORIES:休み",
+      "TRANSP:TRANSPARENT",
+      "END:VEVENT",
+    );
   }
 
   // 締切: 締切の時刻ちょうどの予定（長さ 0）として入れる。予定の時間帯を埋めないよう TRANSPARENT にする

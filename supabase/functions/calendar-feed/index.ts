@@ -3,7 +3,7 @@
 // カレンダーアプリはログイン情報を送れないため JWT 検証は無効にし、推測できないトークンで本人を特定する。
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildCalendar, type CalendarClass, type CalendarDeadline } from "../_shared/calendar.ts";
-import type { ClassException } from "../_shared/exceptions.ts";
+import type { ClassException, SchoolBreak } from "../_shared/exceptions.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
   // イレギュラーな授業回は、カレンダーに入れる範囲（1 週前〜8 週先）を含む広めの期間で読む
   const ymd = (ms: number) => new Date(ms + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const DAY = 24 * 60 * 60 * 1000;
-  const [timetable, deadlines, exceptions] = await Promise.all([
+  const [timetable, deadlines, exceptions, breaks] = await Promise.all([
     supabase.rpc("get_effective_timetable", { p_user_id: feed.user_id }),
     supabase
       .from("user_deadlines")
@@ -47,17 +47,24 @@ Deno.serve(async (req) => {
     supabase.rpc("get_class_exceptions", {
       p_user_id: feed.user_id, p_from: ymd(now.getTime() - 14 * DAY), p_to: ymd(now.getTime() + 63 * DAY),
     }),
+    // 休み（長期休み・休校日）も同じ期間で読む（読めなくても、休みなしでカレンダーは返す）
+    supabase.rpc("get_school_breaks", {
+      p_user_id: feed.user_id, p_from: ymd(now.getTime() - 14 * DAY), p_to: ymd(now.getTime() + 63 * DAY),
+    }),
   ]);
   if (timetable.error || deadlines.error || exceptions.error) {
     console.error("カレンダーの材料の取得に失敗:", timetable.error ?? deadlines.error ?? exceptions.error);
     return text("Internal Server Error", 500);
   }
 
+  if (breaks.error) console.error("休みの取得に失敗:", breaks.error);
+
   const ics = buildCalendar({
     now,
     classes: (timetable.data ?? []) as CalendarClass[],
     deadlines: (deadlines.data ?? []) as CalendarDeadline[],
     exceptions: (exceptions.data ?? []) as ClassException[],
+    breaks: (breaks.data ?? []) as SchoolBreak[],
   });
 
   return new Response(req.method === "HEAD" ? null : ics, {

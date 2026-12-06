@@ -109,3 +109,27 @@ describe('buildCalendar（臨時授業）', () => {
     expect(ics).not.toContain('course/view.php?id=-5');
   });
 });
+
+describe('buildCalendar（休み）', () => {
+  const ics = buildCalendar({
+    now: NOW,
+    classes: [{ id: 103, name: '英語コミュニケーション', wday: 'Tue', period: 3, classroom: '353' }],
+    deadlines: [],
+    breaks: [{ id: 5, name: '冬休み', start_date: '2026-11-23', end_date: '2026-11-29', note: '11/30 から授業再開' }],
+    weeksBefore: 0,
+    weeksAfter: 2,
+  });
+  const unfolded = ics.replace(/\r\n /g, '');
+
+  it('休みの日の授業は入れない', () => {
+    expect(unfolded).toContain('DTSTART:20261117T042000Z');
+    expect(unfolded).not.toContain('DTSTART:20261124T042000Z');
+  });
+  it('休みを終日の予定として入れる（DTEND は最後の日の翌日）', () => {
+    expect(unfolded).toContain('UID:break-5@fms-iput.app');
+    expect(unfolded).toContain('DTSTART;VALUE=DATE:20261123');
+    expect(unfolded).toContain('DTEND;VALUE=DATE:20261130');
+    expect(unfolded).toContain('SUMMARY:冬休み');
+    expect(unfolded).toContain('DESCRIPTION:11/30 から授業再開');
+  });
+});

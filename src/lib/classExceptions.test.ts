@@ -61,3 +61,17 @@ describe('臨時授業', () => {
     expect(list[0]).toMatchObject({ id: 'x7-Wed-5-extra', name: '臨時ゼミ', classroom: '401', status: 'extra' });
   });
 });
+
+describe('休み（長期休み・休校日）', () => {
+  const winter = { id: 1, name: '冬休み', start_date: '2026-11-24', end_date: '2026-11-26', note: null };
+  it('休みの日は、いつもの授業を出さない', () => {
+    expect(applyClassExceptions(day, [], '2026-11-25', 'Wed', day, [winter])).toEqual([]);
+  });
+  it('休みの日でも、補講は出す', () => {
+    const list = applyClassExceptions(day, [ex({ kind: 'extra', periods: [4] })], '2026-11-25', 'Wed', day, [winter]);
+    expect(list.map((s) => [s.period, s.status])).toEqual([[4, 'extra']]);
+  });
+  it('休みの期間の外の日は、いつもどおり（最後の日の翌日）', () => {
+    expect(applyClassExceptions(day, [], '2026-11-27', 'Wed', day, [winter])).toHaveLength(3);
+  });
+});

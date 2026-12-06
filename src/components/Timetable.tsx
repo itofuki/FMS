@@ -26,6 +26,7 @@ import type { AttendTarget } from '../hooks/useOpenAttendance';
 import { isDebugAttend } from '../lib/debugAttend';
 import { readAttendPrompt, type AttendPromptInfo } from '../lib/attendPrompt';
 import { applyClassExceptions, fetchClassExceptions, type ClassException } from '../lib/classExceptions';
+import { breakOn, breakPeriodLabel, fetchSchoolBreaks, type SchoolBreak } from '../lib/schoolBreaks';
 import { useQuery } from '@tanstack/react-query';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useUnifiedAssignments } from '../hooks/useUnifiedAssignments';
@@ -182,7 +183,7 @@ function ExceptionBadge({ status, compact = false, personal = false }: { status:
  * 今日の授業を、X のタイムラインのように区切り線で並べる（箱で囲まない）。
  * 左に時刻、右に時限・教室・先生、授業名、出席率と課題。授業中の行は淡く色付けし、終わった授業は薄くする。
  */
-function TodayTimeline({ subjects, now, attendance }: { subjects: Subject[]; now: Date; attendance: AttendanceMap }) {
+function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subject[]; now: Date; attendance: AttendanceMap; holiday?: SchoolBreak }) {
   // 休講の授業は「授業中・次の授業」の対象にしない
   const focus = focusSubject(subjects.filter(x => x.status !== 'cancel'), now);
   const items = buildTimeline(subjects);
@@ -194,7 +195,14 @@ function TodayTimeline({ subjects, now, attendance }: { subjects: Subject[]; now
     return (
       <div className="text-center py-16 px-4">
         <FiCoffee size={28} className="mx-auto text-fg-subtle mb-2" />
-        <p className="text-fg-muted text-sm">{weekdayOf(now) ? '今日の授業はありません' : '今日は授業がありません（週の表示で一週間分を確認できます）'}</p>
+        {holiday ? (
+          <>
+            <p className="text-fg font-bold">{holiday.name}</p>
+            <p className="mt-1 text-fg-muted text-sm tabular-nums">{breakPeriodLabel(holiday)}{holiday.note ? `・${holiday.note}` : ''}</p>
+          </>
+        ) : (
+          <p className="text-fg-muted text-sm">{weekdayOf(now) ? '今日の授業はありません' : '今日は授業がありません（週の表示で一週間分を確認できます）'}</p>
+        )}
       </div>
     );
   }
@@ -451,7 +459,7 @@ function ClassPeek({ subject: s, date, from, onClose }: { subject: Subject; date
 /** 長押しとみなす時間（ミリ秒） */
 const LONG_PRESS_MS = 450;
 
-function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true }: { weeklySubjects: Record<Day, Subject[]>; now: Date; dates: Record<Day, string>; isCurrentWeek?: boolean }) {
+function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: { weeklySubjects: Record<Day, Subject[]>; now: Date; dates: Record<Day, string>; isCurrentWeek?: boolean; breaks?: SchoolBreak[] }) {
   // 今日の強調と「授業中」は、今週を見ているときだけ
   const today = isCurrentWeek ? weekdayOf(now) : null;
   // 長押しで開いた授業（押したマスの位置から大きくなって出る）
@@ -492,12 +500,16 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true }: { weekly
       <div className="grid gap-1 sm:gap-2" style={{ gridTemplateColumns: 'auto repeat(5, minmax(0, 1fr))' }}>
         <div />
         {WEEKDAYS.map(d => (
-          <div key={d} className="flex justify-center pb-1">
+          <div key={d} className="flex flex-col items-center pb-1 min-w-0">
             <span className={`flex flex-col items-center px-2 sm:px-2.5 py-0.5 rounded-full ${d === today ? 'bg-accent-solid text-on-accent' : 'text-fg-muted'}`}>
               <span className="text-sm font-bold leading-tight">{WEEKDAY_LABELS[d]}</span>
               {/* 日付（休講・補講は日付ごとに変わるため） */}
               <span className="text-[10px] leading-tight tabular-nums opacity-80">{Number(dates[d].slice(5, 7))}/{Number(dates[d].slice(8, 10))}</span>
             </span>
+            {/* 休み（長期休み・休校日）の日は、その名前を小さく出す */}
+            {breakOn(breaks, dates[d]) && (
+              <span className="mt-0.5 max-w-full truncate text-[10px] sm:text-xs font-bold text-fg-muted" title={breakOn(breaks, dates[d])!.name}>{breakOn(breaks, dates[d])!.name}</span>
+            )}
           </div>
         ))}
         {PERIODS.map(p => (
@@ -518,7 +530,8 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true }: { weekly
               const badge = s?.status === 'change' ? undefined : s?.status;
               // その日だけ時刻が変わった・時限を動かしたときは、時刻をオレンジで出す（時限を動かしただけでも、変わったと分かるように）
               const timeDiff = !!s && (!!s.timeChanged || !!s.periodMoved);
-              if (!s) return <div key={d} className="min-h-16 rounded-md sm:rounded-lg border border-dashed border-line" />;
+              // 休みの日の空いたマスは、枠を付けずに薄く塗る（授業がないことが一目で分かるように）
+              if (!s) return <div key={d} className={`min-h-16 rounded-md sm:rounded-lg ${breakOn(breaks, dates[d]) ? 'bg-surface-2' : 'border border-dashed border-line'}`} />;
               return (
                 <a
                   key={d}
@@ -607,7 +620,7 @@ function attendanceLabel(a: AttendanceSummary) {
 /** 通知から来たときに、その授業の行を少しのあいだ目立たせる枠 */
 const ARRIVAL_HIGHLIGHT = ['ring-2', 'ring-inset', 'ring-accent'];
 
-function NextClassCard({ subjects, now, attendance, onShowToday }: { subjects: Subject[]; now: Date; attendance: AttendanceMap; onShowToday: () => void }) {
+function NextClassCard({ subjects, now, attendance, onShowToday, holiday }: { subjects: Subject[]; now: Date; attendance: AttendanceMap; onShowToday: () => void; holiday?: SchoolBreak }) {
   // 授業前の通知の「出席する」（設定で「QR コード」を選んだとき）は ?scan=1 で来るので、すぐ読み取りを始める
   const [searchParams, setSearchParams] = useSearchParams();
   const [scanning, setScanning] = useState(() => searchParams.get('scan') === '1');
@@ -689,7 +702,7 @@ function NextClassCard({ subjects, now, attendance, onShowToday }: { subjects: S
           )}
         </>
       ) : (
-        <p className="mt-2 text-sm text-fg-muted">{weekdayOf(now) ? (subjects.length ? '今日の授業は終わりました' : '今日の授業はありません') : '今日は授業がありません'}</p>
+        <p className="mt-2 text-sm text-fg-muted">{holiday && !subjects.length ? `${holiday.name}（${breakPeriodLabel(holiday)}）` : weekdayOf(now) ? (subjects.length ? '今日の授業は終わりました' : '今日の授業はありません') : '今日は授業がありません'}</p>
       )}
       {/* 通知の授業が今日の時間割に見つからないとき（時間割の読み込み後）だけ、出席のしかたを選ぶ画面を出す */}
       {attendPrompt && subjects.length > 0 && !promptFound && <AttendPrompt info={attendPrompt} onScan={() => setScanning(true)} onClose={closeAttendPrompt} />}
@@ -823,12 +836,15 @@ interface TimetableContainerProps {
   subjects: AssignmentSubject[];
   /** 今週のイレギュラーな授業回（休講・時刻や教室の変更・補講） */
   exceptions?: ClassException[];
+  /** 今週の休み（長期休み・休校日） */
+  breaks?: SchoolBreak[];
 }
 
 const NO_EXCEPTIONS: ClassException[] = [];
+const NO_BREAKS: SchoolBreak[] = [];
 
 export const TimetableContainer: React.FC<TimetableContainerProps> = ({
-  isWeeklyView, onChangeView, isProfileSet, weeklySubjects: regularWeek, subjects, exceptions = NO_EXCEPTIONS,
+  isWeeklyView, onChangeView, isProfileSet, weeklySubjects: regularWeek, subjects, exceptions = NO_EXCEPTIONS, breaks = NO_BREAKS,
 }) => {
   const now = useNow();
   const today = weekdayOf(now);
@@ -843,9 +859,11 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
   }, [todayYmd]);
   const weeklySubjects = useMemo(() => {
     const all = Object.values(regularWeek).flat();
-    return Object.fromEntries(WEEKDAYS.map((d) => [d, applyClassExceptions(regularWeek[d] ?? [], exceptions, weekDates[d], d, all)])) as Record<Day, Subject[]>;
-  }, [regularWeek, exceptions, weekDates]);
+    return Object.fromEntries(WEEKDAYS.map((d) => [d, applyClassExceptions(regularWeek[d] ?? [], exceptions, weekDates[d], d, all, breaks)])) as Record<Day, Subject[]>;
+  }, [regularWeek, exceptions, breaks, weekDates]);
   const todaySubjects = useMemo(() => (today ? weeklySubjects[today] ?? [] : []), [today, weeklySubjects]);
+  // 今日が休み（長期休み・休校日）なら、その休み（土日は出さない）
+  const todayBreak = today ? breakOn(breaks, todayYmd) : undefined;
 
   // 「コース」タブを開いているか
   const [showCourses, setShowCourses] = useState(false);
@@ -870,12 +888,19 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
     enabled: weekOffset !== 0 && !!user,
     staleTime: 5 * 60 * 1000,
   });
+  const otherWeekBreaks = useQuery({
+    queryKey: ['schoolBreaks', shownDates.Mon, shownDates.Fri],
+    queryFn: () => fetchSchoolBreaks(user!.id, shownDates.Mon, shownDates.Fri),
+    enabled: weekOffset !== 0 && !!user,
+    staleTime: 5 * 60 * 1000,
+  });
+  const shownBreaks = weekOffset === 0 ? breaks : otherWeekBreaks.data ?? NO_BREAKS;
   const shownWeek = useMemo(() => {
     if (weekOffset === 0) return weeklySubjects;
     const all = Object.values(regularWeek).flat();
     const ex = otherWeek.data ?? NO_EXCEPTIONS;
-    return Object.fromEntries(WEEKDAYS.map((d) => [d, applyClassExceptions(regularWeek[d] ?? [], ex, shownDates[d], d, all)])) as Record<Day, Subject[]>;
-  }, [weekOffset, weeklySubjects, regularWeek, otherWeek.data, shownDates]);
+    return Object.fromEntries(WEEKDAYS.map((d) => [d, applyClassExceptions(regularWeek[d] ?? [], ex, shownDates[d], d, all, shownBreaks)])) as Record<Day, Subject[]>;
+  }, [weekOffset, weeklySubjects, regularWeek, otherWeek.data, shownBreaks, shownDates]);
   const { items } = useUnifiedAssignments(subjects);
   const lmsIssue = useLmsIssue();
   // 出席率（LMS の出欠）。1 日 1 回取得し、端末にキャッシュする
@@ -922,7 +947,7 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
         {/* 右の列（スマホでは見出しのすぐ下）: 授業中・次の授業。週の表のときは出さない（表を広く使う）。
             通知から来たときの出席の選択・QR の読み取りはこの中で扱うので、消さずに隠すだけにする */}
         <aside data-attend-card className={`${SIDE_WIDGET} ${isWeeklyView || showCourses ? '!hidden' : 'hidden lg:block'}`}>
-          <NextClassCard subjects={todaySubjects.filter(x => x.status !== 'cancel')} now={now} attendance={attendance} onShowToday={showToday} />
+          <NextClassCard subjects={todaySubjects.filter(x => x.status !== 'cancel')} now={now} attendance={attendance} onShowToday={showToday} holiday={todayBreak} />
         </aside>
         {/* 真ん中の列: 白い 1 枚の面に、今日の授業（区切り線）または週の表 */}
         <div className={CENTER_PANEL}>
@@ -951,10 +976,10 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
                 </div>
                 <button type="button" onClick={() => setWeekOffset((w) => w + 1)} aria-label="次の週" className="w-9 h-9 rounded-full flex items-center justify-center text-fg hover:bg-surface-3 transition-colors"><FiChevronRight size={20} /></button>
               </div>
-              <WeekGrid weeklySubjects={shownWeek} now={now} dates={shownDates} isCurrentWeek={weekOffset === 0} />
+              <WeekGrid weeklySubjects={shownWeek} now={now} dates={shownDates} isCurrentWeek={weekOffset === 0} breaks={shownBreaks} />
             </>
           ) : (
-            <TodayTimeline subjects={todaySubjects} now={now} attendance={attendance} />
+            <TodayTimeline subjects={todaySubjects} now={now} attendance={attendance} holiday={todayBreak} />
           )}
         </div>
       </div>

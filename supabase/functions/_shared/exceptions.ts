@@ -35,6 +35,20 @@ export type TimetableRowLike = {
   exception_note?: string | null;
 };
 
+/** get_school_breaks の 1 行（休み: 長期休み・休校日。両端の日を含む） */
+export type SchoolBreak = {
+  id: number;
+  name: string;
+  start_date: string; // YYYY-MM-DD
+  end_date: string; // YYYY-MM-DD
+  note: string | null;
+};
+
+/** その日が入っている休み（なければ undefined） */
+export function breakOn(breaks: SchoolBreak[] | null | undefined, date: string): SchoolBreak | undefined {
+  return (breaks ?? []).find((b) => b.start_date <= date && date <= b.end_date);
+}
+
 const WDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 /** YYYY-MM-DD の曜日（Mon など） */
@@ -50,12 +64,15 @@ export function wdayOfDate(date: string): string {
  *              時刻は period_times にある時限だけ変え、ない時限はいつもの時刻（いつもない時限なら本来の時刻）。
  *              教室は 時限ごとの教室 > 全体の教室 > いつもの教室
  *   - extra  : 補講・振替として periods の時限に授業を足す（同じ時限にほかの授業があれば置き換える）
+ * 休み（breaks）の日は、いつもの授業を出さない。その日のイレギュラーな授業回（補講・臨時授業など）だけを出す。
  */
 export function applyExceptionsForDate<T extends TimetableRowLike>(
-  rows: T[], exceptions: ClassException[], date: string,
+  rows: T[], exceptions: ClassException[], date: string, breaks?: SchoolBreak[] | null,
 ): (T | TimetableRowLike)[] {
   const wday = wdayOfDate(date);
-  let day: (T | TimetableRowLike)[] = rows.filter((r) => r.wday === wday).map((r) => ({ ...r }));
+  let day: (T | TimetableRowLike)[] = breakOn(breaks, date)
+    ? []
+    : rows.filter((r) => r.wday === wday).map((r) => ({ ...r }));
   for (const e of exceptions.filter((x) => x.date === date)) {
     const mine = day.filter((r) => r.id === e.course_id);
     const anyRegular = mine[0] ?? rows.find((r) => r.id === e.course_id);

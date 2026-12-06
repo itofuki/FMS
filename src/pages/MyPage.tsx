@@ -20,6 +20,7 @@ import { PageSkeleton, TimetableSkeleton } from '../components/Skeleton';
 import DeadlineReminderSync from '../components/DeadlineReminderSync';
 import { mondayOf, nowInJst, subjectTime, toYmd, weekdayOf } from '../lib/schedule';
 import { applyClassExceptions, fetchClassExceptions, type ClassException } from '../lib/classExceptions';
+import { fetchSchoolBreaks, type SchoolBreak } from '../lib/schoolBreaks';
 import { useLmsCourseSync } from '../hooks/useLmsCourseSync';
 import { TOGGLEABLE_MENUS, useMenuVisibility } from '../hooks/useMenuVisibility';
 import { syncPushSubscription } from '../lib/push';
@@ -117,6 +118,8 @@ export default function MyPage() {
   const [weeklySubjects, setWeeklySubjects] = useState<Record<Day, Subject[]>>({ Mon: [], Tue: [], Wed: [], Thu: [], Fri: [] });
   // 今週のイレギュラーな授業回（休講・時刻や教室の変更・補講）。管理者が登録したもの
   const [classExceptions, setClassExceptions] = useState<ClassException[]>([]);
+  // 今週の休み（長期休み・休校日）
+  const [schoolBreaks, setSchoolBreaks] = useState<SchoolBreak[]>([]);
   const [loading, setLoading] = useState(true);
   const [autoOpenEnabled, setAutoOpenEnabled] = useState(false);
   const [openedSubjects, setOpenedSubjects] = useState<string[]>([]);
@@ -184,15 +187,17 @@ export default function MyPage() {
       }
 
       // 時間割は LMS のコースから作ったもの（get_effective_timetable）
-      // 今週（土日は次の週）の月〜金のイレギュラーな授業回も一緒に読む
+      // 今週（土日は次の週）の月〜金のイレギュラーな授業回と休みも一緒に読む
       const monday = mondayOf(nowInJst());
       const friday = new Date(monday); friday.setDate(monday.getDate() + 4);
-      const [timetableRes, profileRes, exceptions] = await Promise.all([
+      const [timetableRes, profileRes, exceptions, breaks] = await Promise.all([
         supabase.rpc('get_effective_timetable', { p_user_id: user.id }),
         supabase.from('profiles').select('class_start_action').eq('user_id', user.id).maybeSingle(),
         fetchClassExceptions(user.id, toYmd(monday), toYmd(friday)),
+        fetchSchoolBreaks(user.id, toYmd(monday), toYmd(friday)),
       ]);
       setClassExceptions(exceptions);
+      setSchoolBreaks(breaks);
       if (timetableRes.error) {
         console.error("時間割の取得に失敗しました:", timetableRes.error);
         setLoading(false);
@@ -248,7 +253,7 @@ export default function MyPage() {
     const todayKey = weekdayOf(now);
     // 今日のイレギュラーな授業回を当てはめる（休講は開かない・補講は開く）
     const todaySubjects = todayKey
-      ? applyClassExceptions(weeklySubjects[todayKey] || [], classExceptions, toYmd(now), todayKey, Object.values(weeklySubjects).flat())
+      ? applyClassExceptions(weeklySubjects[todayKey] || [], classExceptions, toYmd(now), todayKey, Object.values(weeklySubjects).flat(), schoolBreaks)
           // 休講と、臨時授業（LMS にないので開くページがない。id が「x」で始まる）は開かない
           .filter(s => s.status !== 'cancel' && !s.id.startsWith('x'))
       : [];
@@ -283,7 +288,7 @@ export default function MyPage() {
         setOpenedSubjects(prev => [...prev, subject.id]);
       }
     });
-  }, [loading, autoOpenEnabled, weeklySubjects, classExceptions, openedSubjects, clockTick]);
+  }, [loading, autoOpenEnabled, weeklySubjects, classExceptions, schoolBreaks, openedSubjects, clockTick]);
 
 
   const renderMainContent = () => {
@@ -292,6 +297,7 @@ export default function MyPage() {
         return (
           <TimetableContainer
             exceptions={classExceptions}
+            breaks={schoolBreaks}
             isWeeklyView={isWeeklyView}
             onChangeView={setIsWeeklyView}
             isProfileSet={isProfileSet}

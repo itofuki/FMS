@@ -5,6 +5,7 @@
  */
 import { supabase } from './supabaseClient';
 import type { Subject, Day } from '../components/Timetable';
+import { breakOn, type SchoolBreak } from './schoolBreaks';
 
 export type ClassException = {
   id: number;
@@ -40,11 +41,13 @@ const courseOf = (s: Subject) => Number(s.id.split('-')[0]);
  *              時刻は period_times にある時限だけ変え、ない時限はいつもの時刻。教室は 時限ごとの教室 > 全体の教室 > いつもの教室
  *   - extra  : 補講として periods の時限に授業を足す（同じ時限にほかの授業があれば置き換える）
  * allSubjects は、補講のコースのいつもの教室・先生を探すのに使う（週のすべての授業）。
+ * 休み（breaks）の日は、いつもの授業を出さない。その日のイレギュラーな授業回（補講・臨時授業など）だけを出す。
  */
 export function applyClassExceptions(
   daySubjects: Subject[], exceptions: ClassException[], date: string, day: Day, allSubjects: Subject[],
+  breaks?: SchoolBreak[],
 ): Subject[] {
-  let list = daySubjects.map((s) => ({ ...s }));
+  let list = breakOn(breaks, date) ? [] : daySubjects.map((s) => ({ ...s }));
   for (const e of exceptions.filter((x) => x.date === date)) {
     const mine = list.filter((s) => courseOf(s) === e.course_id);
     const regular = mine[0] ?? allSubjects.find((s) => courseOf(s) === e.course_id);
