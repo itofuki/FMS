@@ -17,6 +17,7 @@ import { Toaster } from 'sonner';
 import { useSidebar, type ChapterLink } from "../contexts/SidebarContext";
 import Avatar from "./Avatar";
 import { displayName, useCurrentUser } from "../hooks/useCurrentUser";
+import { useWhatsNew } from "../lib/whatsNew";
 import { FiMoreHorizontal, FiSettings, FiCalendar, FiFileText, FiBookOpen, FiFolder, FiMessageSquare, FiExternalLink, FiCheckSquare } from "react-icons/fi";
 
 const getChapterIcon = (id: string, size: number = 20, strokeWidth = 2) => {
@@ -38,6 +39,11 @@ const EXTERNAL_LINKS = [
   { href: 'https://portal.nkz.ac.jp/campusweb/top.do', label: 'Portal', iconClass: 'text-emerald-600 dark:text-emerald-400' },
   { href: 'https://st.uc.career-tasu.jp/top/', label: 'Career', iconClass: 'text-amber-600 dark:text-amber-400' },
 ];
+
+/** 新しい機能があるしるし（アイコンの右上の小さな点。X の新着の点と同じ） */
+function NewDot({ className = '' }: { className?: string }) {
+  return <span aria-hidden="true" className={`absolute w-2 h-2 rounded-full bg-accent-solid ring-2 ring-surface ${className}`} />;
+}
 
 /** ロゴ（マークだけ。マークの中に F・M・S が入っているので文字は添えない。X の左上と同じ） */
 function Logo({ size = 36 }: { size?: number }) {
@@ -73,25 +79,33 @@ function SidebarContent({ links, activeId, onNavigate, closeMenu, compact = fals
   const topLinks = links.filter(link => !SUB_MENU_IDS.includes(link.id));
   const bottomLinks = links.filter(link => SUB_MENU_IDS.includes(link.id));
   const user = useCurrentUser();
+  const { unseen } = useWhatsNew();
   // X の @ID にあたるもの（LMS の ID）
   const handle = (user?.user_metadata?.lms_username as string | undefined) ?? '';
 
   const item = (link: ChapterLink, sub: boolean) => {
     const active = activeId === link.id;
+    const isNew = unseen.has(link.id);
     return (
       <li key={link.id}>
         <button
           onClick={() => handleNavigate(link.id)}
           aria-current={active ? 'page' : undefined}
           title={compact ? link.label : undefined}
-          aria-label={compact ? link.label : undefined}
+          aria-label={compact ? `${link.label}${isNew ? '（新しい機能があります）' : ''}` : undefined}
           className={`group flex items-center rounded-full transition-colors duration-150 hover:bg-surface-3 ${
             compact ? 'justify-center w-12 h-12 mx-auto' : `w-full gap-4 px-4 ${sub ? 'py-2' : 'py-2.5'}`
           }`}
         >
-          <span className={active ? 'text-accent' : 'text-fg'}>{getChapterIcon(link.id, sub && !compact ? 20 : 24, active ? 2.6 : 1.8)}</span>
+          <span className={`relative ${active ? 'text-accent' : 'text-fg'}`}>
+            {getChapterIcon(link.id, sub && !compact ? 20 : 24, active ? 2.6 : 1.8)}
+            {isNew && <NewDot className="-top-0.5 -right-0.5" />}
+          </span>
           {!compact && (
-            <span className={`${sub ? 'text-[15px]' : 'text-[17px]'} ${active ? 'font-bold text-accent' : 'text-fg'}`}>{link.label}</span>
+            <span className={`${sub ? 'text-[15px]' : 'text-[17px]'} ${active ? 'font-bold text-accent' : 'text-fg'}`}>
+              {link.label}
+              {isNew && <span className="sr-only">（新しい機能があります）</span>}
+            </span>
           )}
         </button>
       </li>
@@ -178,14 +192,15 @@ function SidebarContent({ links, activeId, onNavigate, closeMenu, compact = fals
  * onOpenMenu があるとき（マイページ）は左のアイコンでナビ全体を開く。Portal・Career はナビの中にある。
  * hidden のときは上に隠す（下にスクロール中）。
  */
-function TopBar({ onOpenMenu, onOpenSettings, hidden = false, className = '' }: { onOpenMenu?: () => void; onOpenSettings?: () => void; hidden?: boolean; className?: string }) {
+function TopBar({ onOpenMenu, onOpenSettings, menuHasNew = false, hidden = false, className = '' }: { onOpenMenu?: () => void; onOpenSettings?: () => void; menuHasNew?: boolean; hidden?: boolean; className?: string }) {
   const user = useCurrentUser();
   return (
     <div className={`sticky top-0 z-30 grid grid-cols-[3.5rem_1fr_3.5rem] items-center h-[53px] px-4 bg-surface/85 backdrop-blur-md transition-transform duration-200 ${hidden ? '-translate-y-full pointer-events-none' : ''} ${className}`}>
       <div>
         {onOpenMenu && (
-          <button type="button" onClick={onOpenMenu} aria-label="メニューを開く" className="flex rounded-full hover:opacity-80 transition-opacity">
+          <button type="button" onClick={onOpenMenu} aria-label={menuHasNew ? 'メニューを開く（新しい機能があります）' : 'メニューを開く'} className="relative flex rounded-full hover:opacity-80 transition-opacity">
             <Avatar user={user} size={32} />
+            {menuHasNew && <NewDot className="top-0 right-0" />}
           </button>
         )}
       </div>
@@ -227,6 +242,13 @@ export default function Layout() {
   const { isMobileMenuOpen, setIsMobileMenuOpen, chapterLinks, activeChapter, requestChapter } = useSidebar();
   const isSubMenuActive = SUB_MENU_IDS.includes(activeChapter);
   const hasNav = chapterLinks.length > 0;
+
+  // 新しい機能の点: 開いたメニューの点を消す。スマホでは「その他」とアカウントのアイコンにも、中の点をまとめて出す
+  const { unseen, markSeen } = useWhatsNew();
+  useEffect(() => { if (activeChapter) markSeen(activeChapter); }, [activeChapter, markSeen]);
+  const visibleIds = new Set(chapterLinks.map(l => l.id));
+  const subMenuHasNew = SUB_MENU_IDS.some(id => visibleIds.has(id) && unseen.has(id));
+  const anyNew = chapterLinks.some(l => unseen.has(l.id));
 
   // 下にスクロールしている間は、スマホの上のバーを隠して下のタブを半透明にする（上に戻すと元に戻る）
   const [chromeHidden, setChromeHidden] = useState(false);
@@ -327,6 +349,7 @@ export default function Layout() {
               className="md:hidden"
               onOpenMenu={() => setIsMobileMenuOpen(true)}
               onOpenSettings={() => requestChapter('setting')}
+              menuHasNew={anyNew}
               hidden={chromeHidden}
             />
           )}
@@ -364,10 +387,11 @@ export default function Layout() {
                   <button
                     onClick={() => requestChapter(link.id)}
                     aria-current={active ? 'page' : undefined}
-                    aria-label={link.label}
-                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${active ? 'text-accent' : 'text-fg'}`}
+                    aria-label={`${link.label}${unseen.has(link.id) ? '（新しい機能があります）' : ''}`}
+                    className={`relative w-12 h-12 rounded-full flex items-center justify-center transition-colors ${active ? 'text-accent' : 'text-fg'}`}
                   >
                     {getChapterIcon(link.id, 26, active ? 2.6 : 1.8)}
+                    {unseen.has(link.id) && <NewDot className="top-2.5 right-2.5" />}
                   </button>
                 </li>
               );
@@ -376,10 +400,11 @@ export default function Layout() {
             <li className="flex-1 flex justify-center">
               <button
                 onClick={() => setIsMobileMenuOpen(true)}
-                aria-label={isSubMenuActive ? `その他（${chapterLinks.find(l => l.id === activeChapter)?.label}を表示中）` : 'その他のメニューを開く'}
-                className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${isSubMenuActive ? 'text-accent' : 'text-fg'}`}
+                aria-label={`${isSubMenuActive ? `その他（${chapterLinks.find(l => l.id === activeChapter)?.label}を表示中）` : 'その他のメニューを開く'}${subMenuHasNew ? '（新しい機能があります）' : ''}`}
+                className={`relative w-12 h-12 rounded-full flex items-center justify-center transition-colors ${isSubMenuActive ? 'text-accent' : 'text-fg'}`}
               >
                 <FiMoreHorizontal size={26} strokeWidth={isSubMenuActive ? 2.6 : 1.8} />
+                {subMenuHasNew && <NewDot className="top-2.5 right-2" />}
               </button>
             </li>
           </ul>

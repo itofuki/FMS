@@ -11,6 +11,8 @@ import { FiExternalLink, FiShield, FiChevronRight } from 'react-icons/fi';
 
 const ICON = '/images/tips/totp-autofill-icon.png';
 const STORE_URL = 'https://chromewebstore.google.com/detail/totp-autofill-2fa-code-fi/njoidnfajmpdanoolokbadcndbknhccc?hl=ja';
+/** ストアの評価・レビューのページ */
+const REVIEW_URL = 'https://chromewebstore.google.com/detail/totp-autofill-2fa-code-fi/njoidnfajmpdanoolokbadcndbknhccc/reviews?hl=ja';
 /** LMS の2段階認証のコードを入力するページ（自動入力する URL） */
 const MFA_URL = 'https://lms-tokyo.iput.ac.jp/admin/tool/mfa/auth.php';
 
@@ -207,19 +209,23 @@ function Note({ children }: { children: ReactNode }) {
   return <span className="block mt-1.5 text-[13px] text-fg-muted">{children}</span>;
 }
 
-type Step = { title: ReactNode; path?: string[]; note?: ReactNode; figure?: ReactNode };
+/** ほかのサイトを開くリンク（ふつうのリンクと同じく、リンクの色＋下線。別のタブで開く印を付ける） */
+function OpenLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer"
+      className="mt-1 inline-flex items-center gap-1 text-[15px] font-semibold text-link underline underline-offset-4 decoration-1 hover:decoration-2">
+      {children}
+      <FiExternalLink size={14} aria-hidden="true" />
+    </a>
+  );
+}
+
+type Step = { title: ReactNode; action?: ReactNode; path?: string[]; note?: ReactNode; figure?: ReactNode };
 
 const PC_STEPS: Step[] = [
   {
-    title: (
-      <>
-        ストアで追加する
-        <a href={STORE_URL} target="_blank" rel="noopener noreferrer" className="ml-2 inline-flex items-center gap-1 text-sm font-semibold text-link hover:underline">
-          ストアを開く<FiExternalLink size={13} aria-hidden="true" />
-        </a>
-      </>
-    ),
-    path: ['Chrome に追加'],
+    title: <>ストアを開いて「<b>Chrome に追加</b>」を押す</>,
+    action: <OpenLink href={STORE_URL}>Chrome ウェブストアを開く</OpenLink>,
     figure: <StoreFigure />,
   },
   { title: 'ツールバーに出す', path: ['パズルのアイコン', 'TOTP Autofill のピン'], figure: <PinFigure /> },
@@ -243,6 +249,11 @@ const PC_STEPS: Step[] = [
   },
   { title: 'LMS にコードを入れて保存', path: ['拡張機能のコードを押す（コピー）', '認証コードに貼り付け', '変更を保存する'], figure: <CopyFigure /> },
   { title: <>完了。次からは<b>コードが自動で入ります</b></>, figure: <DoneFigure /> },
+  // 役に立ったら、ストアでの評価をお願いする（星の数を指定したり、お礼を付けたりはしない。ストアのポリシーで禁止されている）
+  {
+    title: '役に立ったら、ストアで評価をお願いします',
+    action: <OpenLink href={REVIEW_URL}>ストアで評価する</OpenLink>,
+  },
 ];
 
 const QR_STEP: Step = { title: 'パソコンで QR コードを出す', path: ['拡張機能の歯車', 'LMS のアカウント', 'QRコードを表示（スマホに移す）'] };
@@ -276,6 +287,7 @@ function StepList({ steps }: { steps: Step[] }) {
           <span className="flex-shrink-0 mt-0.5 w-6 h-6 rounded-full bg-accent-solid text-on-accent text-sm font-bold flex items-center justify-center tabular-nums">{i + 1}</span>
           <div className="min-w-0 flex-1">
             <p className="font-semibold">{step.title}</p>
+            {step.action && <div>{step.action}</div>}
             {step.path && <Path items={step.path} />}
             {step.note && <Note>{step.note}</Note>}
             {step.figure}
