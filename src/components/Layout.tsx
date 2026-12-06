@@ -115,7 +115,7 @@ function SidebarContent({ links, activeId, onNavigate, closeMenu, compact = fals
 
       <ul className={`space-y-1 ${compact ? '' : 'px-1'}`}>{topLinks.map(l => item(l, false))}</ul>
 
-      {/* サブメニュー（テスト対策・Tips・ご意見・設定）。見出しは付けず、線だけで区切る（X と同じ） */}
+      {/* サブメニュー（テスト対策・便利ガイド・ご意見・設定）。見出しは付けず、線だけで区切る（X と同じ） */}
       {bottomLinks.length > 0 && (
         <div className={`mt-4 pt-4 border-t border-line ${compact ? '' : 'px-1'}`}>
           <ul className="space-y-0.5">{bottomLinks.map(l => item(l, true))}</ul>
@@ -372,7 +372,7 @@ export default function Layout() {
                 </li>
               );
             })}
-            {/* その他: サブメニュー（テスト対策・Tips・ご意見・設定）が入ったナビを開く。サブメニューの画面にいるときは選択中にする */}
+            {/* その他: サブメニュー（テスト対策・便利ガイド・ご意見・設定）が入ったナビを開く。サブメニューの画面にいるときは選択中にする */}
             <li className="flex-1 flex justify-center">
               <button
                 onClick={() => setIsMobileMenuOpen(true)}

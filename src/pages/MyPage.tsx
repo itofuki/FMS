@@ -51,7 +51,7 @@ const myPageChapters: ChapterLink[] = [
   { id: 'assignments', label: '課題' },
   { id: 'study-room', label: '自習室' },
   { id: 'test-prep', label: 'テスト対策' },
-  { id: 'tips', label: 'Tips' },
+  { id: 'tips', label: '便利ガイド' },
   { id: 'feedback', label: 'ご意見' },
   { id: 'setting', label: '設定' },
 ];

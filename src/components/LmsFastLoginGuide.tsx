@@ -1,0 +1,320 @@
+/* src/components/LmsFastLoginGuide.tsx
+ * 便利ガイドの「LMS の2段階認証を自動入力する」の本文（もとは PDF の「LMS爆速ログイン完全ガイド」）。
+ *   - パソコン: Chrome 拡張機能「TOTP Autofill」で、2段階認証のコードを自動入力する（手順ごとに図）
+ *   - スマホ（任意）: 同じキーを iPhone の「パスワード」アプリか Android の「Aegis」に入れる
+ * 図はスクリーンショットではなく、画面のようすを簡単に描いたもの（ダークモードでも読めるよう、色はテーマの色を使う）。
+ * 押すところは、アクセント色の枠で示す。
+ */
+import { useState, type ReactNode } from 'react';
+import { MdOutlineExtension } from 'react-icons/md';
+import { FiExternalLink, FiShield, FiChevronRight } from 'react-icons/fi';
+
+const ICON = '/images/tips/totp-autofill-icon.png';
+const STORE_URL = 'https://chromewebstore.google.com/detail/totp-autofill-2fa-code-fi/njoidnfajmpdanoolokbadcndbknhccc?hl=ja';
+/** LMS の2段階認証のコードを入力するページ（自動入力する URL） */
+const MFA_URL = 'https://lms-tokyo.iput.ac.jp/admin/tool/mfa/auth.php';
+
+// ---------------------------------------------------------------- 図の部品
+
+/** 図の外枠 */
+function Frame({ children, label }: { children: ReactNode; label: string }) {
+  return (
+    <figure aria-label={label} className="mt-2.5 max-w-sm rounded-lg border border-line bg-surface-2 p-3 text-xs text-fg select-none">
+      {children}
+    </figure>
+  );
+}
+
+/** 押すところ（アクセント色の枠） */
+function Target({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <span className={`rounded-md ring-2 ring-accent ring-offset-2 ring-offset-surface-2 ${className}`}>{children}</span>;
+}
+
+/** ブラウザのアドレスバーと、右端のアイコン */
+function AddressBar({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex-1 min-w-0 h-7 rounded-full bg-surface border border-line px-3 flex items-center text-fg-subtle"><span className="truncate">{text}</span></div>
+      <Target className="flex-shrink-0">
+        <span className="w-7 h-7 rounded-full flex items-center justify-center text-fg-muted">{children}</span>
+      </Target>
+    </div>
+  );
+}
+
+/** 拡張機能のポップアップ */
+function Popup({ children }: { children: ReactNode }) {
+  return (
+    <div className="mt-2 ml-auto w-56 rounded-md bg-surface border border-line shadow-sm">
+      <div className="flex items-center gap-1.5 px-3 py-2 border-b border-line">
+        <img src={ICON} alt="" className="w-4 h-4" />
+        <span className="font-bold">TOTP Autofill</span>
+      </div>
+      <div className="p-3">{children}</div>
+    </div>
+  );
+}
+
+const BUTTON = 'flex items-center justify-center h-8 rounded-md bg-[#2c3e8c] text-white font-bold';
+const FIELD = 'flex items-center h-7 px-2 rounded-md border border-line bg-surface-2 text-fg-muted';
+
+function PinIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-fg-muted" aria-hidden="true">
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </svg>
+  );
+}
+
+// ---------------------------------------------------------------- パソコンの手順の図
+
+function StoreFigure() {
+  return (
+    <Frame label="Chrome ウェブストアのページ">
+      <div className="flex items-center gap-3 rounded-md bg-surface border border-line p-3">
+        <img src={ICON} alt="" className="w-9 h-9" />
+        <div className="min-w-0 flex-1">
+          <p className="font-bold truncate">TOTP Autofill - 2段階認証コードを…</p>
+          <p className="text-fg-subtle truncate">chromewebstore.google.com</p>
+        </div>
+        <Target className="flex-shrink-0">
+          <span className="inline-flex items-center h-7 px-3 rounded-full bg-[#1a73e8] text-white font-bold">Chrome に追加</span>
+        </Target>
+      </div>
+    </Frame>
+  );
+}
+
+function PinFigure() {
+  return (
+    <Frame label="Chrome のツールバーと拡張機能のメニュー">
+      <AddressBar text="lms-tokyo.iput.ac.jp"><MdOutlineExtension size={16} /></AddressBar>
+      <div className="mt-2 ml-auto w-56 rounded-md bg-surface border border-line shadow-sm py-1">
+        <p className="px-3 py-1 text-fg-subtle">拡張機能</p>
+        <div className="flex items-center gap-2 px-3 py-1.5">
+          <img src={ICON} alt="" className="w-4 h-4" />
+          <span className="flex-1 truncate">TOTP Autofill</span>
+          <Target><PinIcon /></Target>
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+function LmsKeyFigure() {
+  return (
+    <Frame label="LMS のオーセンティケータアプリのセットアップ画面">
+      <div className="rounded-md bg-surface border border-line p-3">
+        <p className="font-bold">オーセンティケータアプリをセットアップする</p>
+        <div className="mt-2 flex items-center gap-3">
+          {/* QR コードのかわりの模様 */}
+          <span aria-hidden="true" className="flex-shrink-0 w-12 h-12 rounded-sm border-4 border-double border-fg-muted bg-[repeating-linear-gradient(45deg,var(--color-fg-subtle)_0_3px,transparent_3px_6px)]" />
+          <Target><span className="px-1 text-link font-semibold">または手動で詳細を入力する</span></Target>
+        </div>
+        <p className="mt-3 text-fg-muted">秘密鍵</p>
+        <Target className="inline-block mt-1">
+          <span className="inline-flex items-center h-7 px-2 rounded-md bg-surface-2 font-mono tracking-wider">JBSW Y3DP EHPK 3PXP …</span>
+        </Target>
+      </div>
+    </Frame>
+  );
+}
+
+function AddFigure() {
+  return (
+    <Frame label="拡張機能を開いて「アカウントを追加」を押すところ">
+      <AddressBar text="lms-tokyo.iput.ac.jp"><img src={ICON} alt="" className="w-4 h-4" /></AddressBar>
+      <Popup>
+        <Target className="block"><span className={BUTTON}>＋ アカウントを追加</span></Target>
+      </Popup>
+    </Frame>
+  );
+}
+
+function KeyFigure() {
+  return (
+    <Frame label="アカウントを追加する画面">
+      <div className="rounded-md bg-surface border border-line">
+        <div className="px-3 py-2 border-b border-line font-bold">アカウントを追加</div>
+        <div className="p-3 space-y-2.5">
+          <div>
+            <p className="font-semibold mb-1">TOTPシークレットキー</p>
+            <Target className="block"><span className={`${FIELD} font-mono tracking-wider`}>JBSW Y3DP EHPK 3PXP …</span></Target>
+          </div>
+          <div>
+            <p className="font-semibold mb-1">自動入力するページのURL</p>
+            <Target className="block"><span className={FIELD}><span className="truncate">{MFA_URL}</span></span></Target>
+          </div>
+          <Target className="block"><span className={BUTTON}>保存</span></Target>
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+function CopyFigure() {
+  return (
+    <Frame label="拡張機能のコードを押してコピーし、LMS の認証コードに貼り付けるところ">
+      <Popup>
+        <Target className="block">
+          <span className="flex items-center gap-2 rounded-md border border-line px-2 py-1.5">
+            <span className="flex-1 min-w-0 truncate font-semibold">lms-tokyo.iput.ac.jp</span>
+            <span className="text-base font-bold tabular-nums text-accent">139 592</span>
+          </span>
+        </Target>
+      </Popup>
+      <div className="mt-3 rounded-md bg-surface border border-line p-3">
+        <p className="font-semibold mb-1">認証コード</p>
+        <span className="flex items-center h-7 px-2 rounded-md border border-line bg-surface-2 text-fg font-bold tracking-[0.2em] tabular-nums">139592</span>
+        <Target className="block mt-2.5"><span className="flex items-center justify-center h-8 rounded-md bg-accent-solid text-on-accent font-bold">変更を保存する</span></Target>
+      </div>
+    </Frame>
+  );
+}
+
+function DoneFigure() {
+  return (
+    <Frame label="コードが自動で入った2段階認証の画面">
+      <div className="rounded-md bg-surface border border-line p-3">
+        <p className="font-bold">2段階認証</p>
+        <p className="mt-2 font-semibold mb-1">確認コード</p>
+        <span className="flex items-center h-8 px-2 rounded-md border-2 border-accent text-base font-bold tracking-[0.3em] tabular-nums">139592</span>
+        <p className="mt-1.5 text-accent font-semibold">自動で入ります。あとは送信するだけ</p>
+      </div>
+    </Frame>
+  );
+}
+
+// ---------------------------------------------------------------- 手順
+
+/** 押す順番（ボタンの名前を矢印でつなぐ） */
+function Path({ items }: { items: string[] }) {
+  return (
+    <span className="mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-1.5">
+      {items.map((item, i) => (
+        <span key={i} className="inline-flex items-center gap-1">
+          {i > 0 && <FiChevronRight size={14} className="text-fg-subtle" aria-label="→" />}
+          <span className="inline-flex items-center h-6 px-2 rounded border border-line bg-surface-2 text-[13px] font-semibold text-fg whitespace-nowrap">{item}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** 手順の補足（小さく） */
+function Note({ children }: { children: ReactNode }) {
+  return <span className="block mt-1.5 text-[13px] text-fg-muted">{children}</span>;
+}
+
+type Step = { title: ReactNode; path?: string[]; note?: ReactNode; figure?: ReactNode };
+
+const PC_STEPS: Step[] = [
+  {
+    title: (
+      <>
+        ストアで追加する
+        <a href={STORE_URL} target="_blank" rel="noopener noreferrer" className="ml-2 inline-flex items-center gap-1 text-sm font-semibold text-link hover:underline">
+          ストアを開く<FiExternalLink size={13} aria-hidden="true" />
+        </a>
+      </>
+    ),
+    path: ['Chrome に追加'],
+    figure: <StoreFigure />,
+  },
+  { title: 'ツールバーに出す', path: ['パズルのアイコン', 'TOTP Autofill のピン'], figure: <PinFigure /> },
+  {
+    title: 'LMS で秘密鍵を出す',
+    path: ['右上のメニュー', 'プレファレンス', '多要素認証プレファレンス', 'オーセンティケータアプリの「管理」', 'セットアップ', 'または手動で詳細を入力する'],
+    note: <>出てきた英数字（秘密鍵）をコピー。登録済みのデバイスがあれば先に削除。この画面は開いたままにします。</>,
+    figure: <LmsKeyFigure />,
+  },
+  { title: '拡張機能に登録する', path: ['拡張機能のアイコン', 'アカウントを追加'], figure: <AddFigure /> },
+  {
+    title: '秘密鍵と URL を入れて保存',
+    path: ['シークレットキーに貼り付け', 'URL を書き換え', '保存'],
+    note: (
+      <>
+        URL はこれにします
+        <code className="block mt-1 px-2 py-1 rounded bg-surface-2 border border-line text-[13px] text-fg font-mono break-all select-all">{MFA_URL}</code>
+      </>
+    ),
+    figure: <KeyFigure />,
+  },
+  { title: 'LMS にコードを入れて保存', path: ['拡張機能のコードを押す（コピー）', '認証コードに貼り付け', '変更を保存する'], figure: <CopyFigure /> },
+  { title: <>完了。次からは<b>コードが自動で入ります</b></>, figure: <DoneFigure /> },
+];
+
+const QR_STEP: Step = { title: 'パソコンで QR コードを出す', path: ['拡張機能の歯車', 'LMS のアカウント', 'QRコードを表示（スマホに移す）'] };
+
+const IPHONE_STEPS: Step[] = [
+  QR_STEP,
+  {
+    title: '「パスワード」アプリで読み取る',
+    path: ['LMS のログイン情報', '編集', 'コードを設定', 'カメラでQRコードをスキャン', '✓'],
+    note: <>LMS のログイン情報がなければ、「＋」で作ります（Web サイトは <code className="font-mono whitespace-nowrap">lms-tokyo.iput.ac.jp</code>）。</>,
+  },
+  { title: '完了。入力欄を押すと、キーボードの上にコードが出ます', path: ['入力欄', '「確認コード」'] },
+];
+
+const ANDROID_STEPS: Step[] = [
+  QR_STEP,
+  { title: '「Aegis Authenticator」を入れて読み取る', path: ['＋', 'QRコードをスキャン'] },
+  {
+    title: '自動入力を Aegis にする',
+    path: ['設定', 'パスワードとアカウント', '自動入力サービス', 'Aegis'],
+    note: '名前は機種によって違います。Aegis の設定でも「自動入力」をオンにします。',
+  },
+  { title: '完了。入力欄を押すと、キーボードの上にコードが出ます', path: ['入力欄', '出てきたコード'] },
+];
+
+function StepList({ steps }: { steps: Step[] }) {
+  return (
+    <ol className="mt-3 space-y-5 text-[15px] leading-relaxed text-fg">
+      {steps.map((step, i) => (
+        <li key={i} className="flex gap-3">
+          <span className="flex-shrink-0 mt-0.5 w-6 h-6 rounded-full bg-accent-solid text-on-accent text-sm font-bold flex items-center justify-center tabular-nums">{i + 1}</span>
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">{step.title}</p>
+            {step.path && <Path items={step.path} />}
+            {step.note && <Note>{step.note}</Note>}
+            {step.figure}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function SectionTitle({ children }: { children: ReactNode }) {
+  return <h4 className="mt-6 pb-1.5 border-b border-line text-base font-bold text-fg">{children}</h4>;
+}
+
+/** ガイドの本文 */
+export default function LmsFastLoginGuide() {
+  const [phone, setPhone] = useState<'iphone' | 'android'>('iphone');
+  return (
+    <div>
+      <SectionTitle>パソコン（Chrome）</SectionTitle>
+      <StepList steps={PC_STEPS} />
+
+      <SectionTitle>スマホにも入れる（任意）</SectionTitle>
+      <div role="tablist" aria-label="スマホの種類" className="mt-3 inline-flex rounded-md border border-line p-0.5 bg-surface-2">
+        {([['iphone', 'iPhone'], ['android', 'Android']] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={phone === id} onClick={() => setPhone(id)}
+            className={`h-8 px-4 rounded text-sm font-bold transition-colors ${phone === id ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel">
+        <StepList steps={phone === 'iphone' ? IPHONE_STEPS : ANDROID_STEPS} />
+      </div>
+
+      <p className="mt-6 flex gap-2 text-sm leading-relaxed text-fg-muted">
+        <FiShield size={16} className="flex-shrink-0 mt-0.5 text-accent" aria-hidden="true" />
+        <span>秘密鍵は自分の端末の中にだけ保存され、外には送られません。人には見せないでください。</span>
+      </p>
+    </div>
+  );
+}

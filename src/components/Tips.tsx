@@ -1,37 +1,43 @@
 /* src/components/Tips.tsx
- * 便利な使い方ガイドの一覧。課題ページと同じく「1件 = 1枚のカード」、広い画面では右に補足の列。
- * ガイドを増やすときは TIPS に追加する。
+ * 便利ガイド。FMS や LMS をもっと便利に使うための手順を、ページに直接書いて並べる（1件 = 1枚のカード）。
+ * 広い画面では右に補足の列。ガイドを増やすときは GUIDES に追加し、本文は別のコンポーネントにする。
+ * （メニューの id は、表示の設定が保存されているので 'tips' のまま）
  */
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { FiDownload, FiArrowRight, FiInfo } from 'react-icons/fi';
+import { FiArrowRight, FiInfo } from 'react-icons/fi';
+import LmsFastLoginGuide from './LmsFastLoginGuide';
 import ChapterFrame, { CENTER_PANEL, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
 
-type Tip = {
+type Guide = {
   title: string;
   description: string;
   isNew?: boolean;
   meta: string;
-  file: { href: string; downloadName: string; label: string };
+  /** 見出しの横のアイコン */
+  icon?: string;
+  /** 本文 */
+  body: ReactNode;
 };
 
-const TIPS: Tip[] = [
+const GUIDES: Guide[] = [
   {
-    title: 'LMS爆速ログイン完全ガイド',
-    description:
-      '毎回の「LMSの2段階認証」でメールやモバイルアプリ確認の手間をゼロに。PCとスマホ両方で、ワンタイムパスワードを「コピペ」や「自動入力」だけで突破する設定手順をまとめました。',
+    title: 'LMS の2段階認証を自動入力する',
+    description: 'ログインのたびに、2段階認証のコードが自動で入るようにします。',
     isNew: true,
-    meta: 'PDF・設定は約5分',
-    file: { href: '/lms_fast_login_guide.pdf', downloadName: 'LMS爆速ログイン完全ガイド.pdf', label: 'PDFをダウンロード' },
+    meta: '設定は約5分',
+    icon: '/images/tips/totp-autofill-icon.png',
+    body: <LmsFastLoginGuide />,
   },
 ];
 
 export default function Tips() {
   return (
-    <ChapterFrame title="Tips" meta={<span>ガイド <span className="font-semibold text-fg">{TIPS.length}</span>件</span>} bare>
+    <ChapterFrame title="便利ガイド" meta={<span>ガイド <span className="font-semibold text-fg">{GUIDES.length}</span>件</span>} bare>
       <div className={PAGE_GRID}>
-        {/* 右の列: Tips について */}
+        {/* 右の列: 便利ガイドについて */}
         <aside className={`${SIDE_WIDGET} px-4 sm:px-5 py-4`}>
-          <p className={`${SIDE_TITLE} flex items-center gap-1.5`}><FiInfo size={16} />Tips について</p>
+          <p className={`${SIDE_TITLE} flex items-center gap-1.5`}><FiInfo size={16} />便利ガイドについて</p>
           <p className="mt-2 text-sm text-fg-muted leading-relaxed">
             FMS や LMS をもっと便利に使うための手順をまとめています。
           </p>
@@ -42,24 +48,18 @@ export default function Tips() {
 
         {/* 左: ガイドの一覧 */}
         <ul className={`${CENTER_PANEL} flex flex-col`}>
-          {TIPS.map(tip => (
-            <li key={tip.title} className="px-4 sm:px-5 py-5 border-b border-line">
+          {GUIDES.map(guide => (
+            <li key={guide.title} className="px-4 sm:px-5 py-5 border-b border-line">
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                {tip.isNew && <span className="inline-flex items-center h-5 px-2 rounded-full bg-accent-soft text-accent text-xs font-bold"><span className="pill-text">NEW</span></span>}
-                <span className="text-fg-muted">{tip.meta}</span>
+                {guide.isNew && <span className="inline-flex items-center h-5 px-2 rounded-full bg-accent-soft text-accent text-xs font-bold"><span className="pill-text">NEW</span></span>}
+                <span className="text-fg-muted">{guide.meta}</span>
               </div>
-              <h3 className="mt-2 text-lg sm:text-xl font-bold text-fg leading-snug">{tip.title}</h3>
-              <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">{tip.description}</p>
-              <div className="mt-4 flex justify-end">
-                <a
-                  href={tip.file.href}
-                  download={tip.file.downloadName}
-                  className="inline-flex w-full sm:w-auto items-center justify-center gap-2 h-10 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors"
-                >
-                  <FiDownload size={16} />
-                  <span className="text-sm font-bold">{tip.file.label}</span>
-                </a>
-              </div>
+              <h3 className="mt-2 flex items-start gap-2 text-lg sm:text-xl font-bold text-fg leading-snug">
+                {guide.icon && <img src={guide.icon} alt="" className="flex-shrink-0 mt-0.5 w-6 h-6" />}
+                {guide.title}
+              </h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">{guide.description}</p>
+              {guide.body}
             </li>
           ))}
         </ul>

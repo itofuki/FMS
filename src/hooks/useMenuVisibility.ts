@@ -1,5 +1,5 @@
 /* src/hooks/useMenuVisibility.ts
- * サブメニュー（テスト対策・Tips・ご意見）を全員に見せるかどうかと、その並び順。
+ * サブメニュー（テスト対策・便利ガイド・ご意見）を全員に見せるかどうかと、その並び順。
  * root が設定の「メニューの表示（root）」で変える。値はデータベース（menu_visibility）にあり、行がない項目は表示する。
  * 読み込みの間にメニューが出たり消えたりしないよう、前回の値をこの端末に覚えておき、それを先に使う。
  */
@@ -9,7 +9,7 @@ import { supabase } from '../lib/supabaseClient';
 /** root が出し入れできるサブメニュー（設定は戻せなくならないよう対象にしない） */
 export const TOGGLEABLE_MENUS = [
   { id: 'test-prep', label: 'テスト対策' },
-  { id: 'tips', label: 'Tips' },
+  { id: 'tips', label: '便利ガイド' },
   { id: 'feedback', label: 'ご意見' },
 ] as const;
 
