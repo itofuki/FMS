@@ -1,17 +1,20 @@
 /* src/components/AdminClassExceptions.tsx
- * 設定の「管理者」タブの「授業の変更」。イレギュラーな授業回を日付を指定して登録する（class_events）。
- * 種類は選ばない。授業と日付を選び、その日の実際の時限・時刻・教室を入れると、いつもの授業との違いから種類が決まる。
+ * 設定の「管理者」タブの「授業の予定」。休み・休講・変更・補講・臨時授業を、日付を指定して登録する（class_events）。
+ * 一覧は日付の順に 1 つにまとめ、休みの中の予定は休みの下に字下げして出す。
+ * 登録では、いちばん上で種類（授業・臨時授業・休み）を選ぶ。
+ *   - 休み : 名前と期間。その期間は、いつもの授業を出さない（補講・臨時授業は出る）
+ *   - 授業 : 休講・変更・補講は選ばない。授業と日付を選び、その日の実際の時限・時刻・教室を入れると、いつもの授業との違いから決まる。
  *   - 休講             : いつもの時限を外した（すべて外せばその日の全時限）
  *   - 補講・振替       : いつもの時限に足した・いつもは授業のない曜日
  *   - 時刻・教室の変更 : それ以外（時刻・教室を変えた・時限を動かした）
- *   - 臨時授業         : LMS にない授業を、その日だけ足す（授業で「LMS にない授業」を選ぶ。class_events に授業なしの補講として保存）
+ *   - 臨時授業         : LMS にない授業を、その日だけ足す（class_events に授業なしの補講として保存）
  * 登録した日は、時間割の画面・授業前の通知・カレンダー連携のすべてでこちらを優先する。
  * 対象は「全コース共通」か、特定のコース（IA・IS など）のユーザーだけ（コースの既定値と同じ）。
  *
  * 時間割として決まっている「いつもの授業」（コース名から読み取った曜日・時限 ＋ コースの既定値の時刻・教室）を正とし、
  * 授業を選ぶとその曜日・時限・時刻・教室を出して、そこから変えた分だけを登録する。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { FiEdit2, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { supabase } from '../lib/supabaseClient';
@@ -57,6 +60,13 @@ const dateLabel = (ymd: string) => {
   const [y, m, d] = ymd.split('-').map(Number);
   return `${m}/${d}（${WD[new Date(y, m - 1, d).getDay()]}）`;
 };
+/** 期間の日数（両端を含む） */
+const daysOf = (start: string, end: string) =>
+  Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000) + 1;
+/** 休みの期間（12/24（木）〜1/6（水）（14日間）。1 日だけなら 12/24（木）） */
+const breakPeriodText = (b: { start_date: string; end_date: string }) =>
+  b.start_date === b.end_date ? dateLabel(b.start_date) : `${dateLabel(b.start_date)}〜${dateLabel(b.end_date)}（${daysOf(b.start_date, b.end_date)}日間）`;
+const monthLabel = (ymd: string) => `${Number(ymd.slice(0, 4))}年${Number(ymd.slice(5, 7))}月`;
 /** 授業の選択肢のうち「LMS にない授業（臨時授業）」 */
 const TEMP = 'temp';
 const TEMP_CLASS = 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/40';
@@ -97,7 +107,25 @@ function offDayOf(usual: Usual | null, date: string): boolean {
 }
 
 /** 休み（長期休み・休校日）。course_code が null なら全コース */
-type BreakRow = { name: string; course_code: string | null; start_date: string; end_date: string };
+type BreakRow = { id: number; name: string; course_code: string | null; start_date: string; end_date: string; note: string | null };
+/** 休みの入力（start〜end。1 日だけなら同じ日） */
+type BreakDraft = { id?: number; name: string; courseCode: string; start: string; end: string; note: string };
+
+/** 一覧の 1 件（休み・授業の変更・臨時授業） */
+type ListItem = { type: 'break'; date: string; row: BreakRow } | { type: 'ex'; date: string; row: Row } | { type: 'temp'; date: string; row: ExtraRow };
+type Filter = 'all' | 'break' | 'class' | 'temp';
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: 'all', label: 'すべて' }, { key: 'break', label: '休み' }, { key: 'class', label: '授業' }, { key: 'temp', label: '臨時授業' },
+];
+/** 登録の種類（入力欄のいちばん上で選ぶ） */
+type Mode = 'class' | 'temp' | 'break';
+const MODES: { key: Mode; label: string }[] = [
+  { key: 'class', label: '授業（休講・変更・補講）' }, { key: 'temp', label: '臨時授業' }, { key: 'break', label: '休み' },
+];
+const ROW_CLASS = 'flex items-start justify-between gap-3 px-4 py-2.5 border-t border-line first:border-t-0';
+/** 休みの中の予定（休みの行の下に字下げして出す） */
+const NESTED_CLASS = 'relative pl-9 before:absolute before:left-[1.1rem] before:inset-y-0 before:border-l-2 before:border-line-strong';
+const BREAK_CLASS = 'bg-surface-3 text-fg-muted border-line-strong';
 
 /** その日が入っている休みのうち、その対象（コース）に当てはまるもの。休みの日は、いつもの授業はない */
 function breakFor(breaks: BreakRow[], date: string, courseCode: string): BreakRow | undefined {
@@ -148,6 +176,8 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   const [saving, setSaving] = useState(false);
   // 休み（長期休み・休校日）。休みの日は、いつもの曜日でも、いつもの授業はない（選んだ時限が補講になる）
   const [breaks, setBreaks] = useState<BreakRow[]>([]);
+  const [breakDraft, setBreakDraft] = useState<BreakDraft | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
   const today = toYmd(nowInJst());
 
   /** その日に、いつもの授業がないか（いつもの曜日でない日・休みの日） */
@@ -157,7 +187,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
 
   /** 今日以降にかかる休み */
   const loadBreaks = useCallback(async (): Promise<BreakRow[]> => {
-    const { data, error } = await supabase.from('class_events').select('name, course_code, start_date, end_date').eq('kind', 'break').gte('end_date', today);
+    const { data, error } = await supabase.from('class_events').select('id, name, course_code, start_date, end_date, note').eq('kind', 'break').gte('end_date', today).order('start_date');
     if (error) toast.error(`休みを読めませんでした: ${dbErrorText(error)}`);
     return (data ?? []) as BreakRow[];
   }, [today]);
@@ -193,14 +223,33 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   }, [today, loadBreaks]);
 
   useEffect(() => { load(); }, [load]);
-  // 入力を始めるたびに休みを読み直す（同じ画面の「休み」で足した休みも、すぐ当てはめる）
-  const editing = !!draft;
-  useEffect(() => {
-    if (editing) loadBreaks().then(setBreaks);
-  }, [editing, loadBreaks]);
 
   const courseName = (id: number) => courses.find((c) => c.course_id === id)?.name ?? `コース ${id}`;
   const targetName = (code: string | null) => (code ? courseOptions.find((o) => o.code === code)?.name ?? code : '');
+
+  // 一覧: 休み・授業の変更・臨時授業を日付の順に並べる（同じ日なら休みが先）。
+  // 休みの中の予定（その休みの対象に当てはまるもの）は字下げし、月の見出しは字下げしない行にだけ付ける
+  const listItems = useMemo<ListItem[]>(() => [
+    ...breaks.map((row) => ({ type: 'break' as const, date: row.start_date, row })),
+    ...(rows ?? []).map((row) => ({ type: 'ex' as const, date: row.date, row })),
+    ...extraRows.map((row) => ({ type: 'temp' as const, date: row.date, row })),
+  ].sort((a, b) => a.date.localeCompare(b.date) || (a.type === 'break' ? -1 : 0) - (b.type === 'break' ? -1 : 0)), [breaks, rows, extraRows]);
+  const shown = useMemo(() => {
+    const picked = listItems.filter((i) => filter === 'all' || (filter === 'class' ? i.type === 'ex' : i.type === filter));
+    let lastMonth = '';
+    let openBreak: BreakRow | null = null;
+    return picked.map((item) => {
+      let nested = false;
+      if (item.type === 'break') openBreak = item.row;
+      else if (filter === 'all' && openBreak && item.date <= openBreak.end_date
+        && (openBreak.course_code == null || openBreak.course_code === item.row.course_code)) nested = true;
+      else openBreak = null;
+      const m = monthLabel(item.date);
+      const month = !nested && m !== lastMonth ? m : null;
+      if (month) lastMonth = m;
+      return { item, nested, month };
+    });
+  }, [listItems, filter]);
 
   // 臨時授業（LMS にない授業）を登録・編集しているか
   const isTemp = draft?.courseId === TEMP;
@@ -396,6 +445,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
 
   /** 登録済みの変更を編集する（登録した内容を、既定値に重ねてフォームに入れる） */
   const startEdit = (r: Row) => {
+    setBreakDraft(null);
     const u = usualOf(courses.find((c) => c.course_id === r.course_id), courseDefaults, r.course_code ?? '');
     const off = noUsualClass(u, r.date, r.course_code ?? '');
     const usualPeriods = u?.periods ?? [];
@@ -428,6 +478,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
 
   /** 登録済みの臨時授業を編集する */
   const startEditTemp = (r: ExtraRow) => {
+    setBreakDraft(null);
     const periods = [...r.periods].sort((a, b) => a - b);
     setDraft({
       id: r.id,
@@ -465,111 +516,275 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   const setTime = (p: number, key: 'start' | 'end', value: string) =>
     setDraft((d) => (d ? { ...d, times: { ...d.times, [p]: { ...(d.times[p] ?? usualTimeOf(usual, p, plain)), [key]: value } } } : d));
 
+  // ---- 休み ----
+  const breakProblem = !breakDraft ? null
+    : !breakDraft.name.trim() ? '名前を入れてください'
+      : !breakDraft.start || !breakDraft.end ? '期間を選んでください'
+        : breakDraft.end < breakDraft.start ? '最後の日は、最初の日と同じか後にしてください' : null;
+
+  const startEditBreak = (b: BreakRow) => {
+    setDraft(null);
+    setBreakDraft({ id: b.id, name: b.name, courseCode: b.course_code ?? '', start: b.start_date, end: b.end_date, note: b.note ?? '' });
+    requestAnimationFrame(() => document.getElementById('ex-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  const saveBreak = async () => {
+    if (!breakDraft || breakProblem) return;
+    const row = {
+      kind: 'break',
+      name: breakDraft.name.trim(),
+      course_code: breakDraft.courseCode || null,
+      start_date: breakDraft.start,
+      end_date: breakDraft.end,
+      note: breakDraft.note.trim() || null,
+    };
+    setSaving(true);
+    const { error } = breakDraft.id != null
+      ? await supabase.from('class_events').update(row).eq('id', breakDraft.id)
+      : await supabase.from('class_events').insert(row);
+    setSaving(false);
+    if (error) {
+      toast.error(`保存できませんでした: ${dbErrorText(error)}`);
+      return;
+    }
+    setBreakDraft(null);
+    await load();
+    onChanged?.();
+  };
+
+  const removeBreak = async (b: BreakRow) => {
+    if (!window.confirm(`休み「${b.name}」（${breakPeriodText(b)}）を削除しますか？`)) return;
+    const { error } = await supabase.from('class_events').delete().eq('id', b.id);
+    if (error) {
+      toast.error(`削除できませんでした: ${dbErrorText(error)}`);
+      return;
+    }
+    await load();
+    onChanged?.();
+  };
+
+  /** 入力欄のいちばん上の種類。編集中は、休みとそれ以外のあいだでは切り替えない */
+  const mode: Mode | null = breakDraft ? 'break' : draft ? (isTemp ? 'temp' : 'class') : null;
+  const editingId = breakDraft?.id ?? draft?.id;
+  const changeMode = (next: Mode) => {
+    if (next === mode) return;
+    if (next === 'break') {
+      setBreakDraft({ name: '', courseCode: draft?.courseCode ?? '', start: draft?.date || today, end: draft?.date || today, note: '' });
+      setDraft(null);
+      return;
+    }
+    const courseId = next === 'temp' ? TEMP : '';
+    if (draft) changeDraft({ courseId }, true);
+    else {
+      setDraft({ ...emptyDraft(), courseId, courseCode: breakDraft?.courseCode ?? '', date: breakDraft?.start || today });
+      setBreakDraft(null);
+    }
+  };
+
+  /** 一覧の 1 行: 休み */
+  const renderBreak = (b: BreakRow) => (
+    <li className={`${ROW_CLASS} bg-surface-2`}>
+      <div className="min-w-0 text-sm">
+        <p className="flex items-center gap-2">
+          <span className={`flex-shrink-0 inline-flex items-center h-5 px-2 rounded-full border text-xs font-bold ${BREAK_CLASS}`}><span className="pill-text">休み</span></span>
+          <span className="font-semibold text-fg truncate">{b.name}</span>
+          {b.start_date <= today && <span className="flex-shrink-0 text-xs text-fg-muted">期間中</span>}
+        </p>
+        <p className="mt-1 text-fg-muted">
+          <span className="font-semibold text-fg tabular-nums">{breakPeriodText(b)}</span>
+          {[
+            targetName(b.course_code) ? `対象 ${targetName(b.course_code)}` : '全コース共通',
+            b.note,
+          ].filter(Boolean).map((t) => <span key={String(t)}><span className="mx-1.5 text-fg-subtle">·</span>{t}</span>)}
+        </p>
+      </div>
+      <span className="flex-shrink-0 flex items-center gap-1">
+        <button type="button" aria-label="編集" onClick={() => startEditBreak(b)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
+        <button type="button" aria-label="削除" onClick={() => removeBreak(b)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
+      </span>
+    </li>
+  );
+
+  /** 一覧の 1 行: 臨時授業 */
+  const renderTemp = (temp: ExtraRow, nested: boolean) => (
+<li key={`t${temp.id}`} className={`${ROW_CLASS} ${nested ? NESTED_CLASS : ''}`}>
+      <div className="min-w-0 text-sm">
+        <p className="flex items-center gap-2">
+          <span className={`flex-shrink-0 inline-flex items-center h-5 px-2 rounded-full border text-xs font-bold ${TEMP_CLASS}`}><span className="pill-text">臨時</span></span>
+          <span className="font-semibold text-fg truncate">{temp.name}</span>
+        </p>
+        <p className="mt-1 text-fg-muted">
+          <span className="font-semibold text-fg tabular-nums">{dateLabel(temp.date)}</span>
+          {[
+            `${[...temp.periods].sort((a, b) => a - b).join('・')}限`,
+            Object.values(temp.period_times ?? {}).some((t) => t.start || t.end) && `時刻 ${Object.entries(temp.period_times ?? {})
+              .filter(([, t]) => t.start || t.end)
+              .sort(([a], [b]) => Number(a) - Number(b))
+              .map(([p, t]) => `${p}限 ${t.start ?? ''}〜${t.end ?? ''}`).join('・')}`,
+            Object.values(temp.period_times ?? {}).some((t) => t.room) && `教室 ${Object.entries(temp.period_times ?? {})
+              .filter(([, t]) => t.room)
+              .sort(([a], [b]) => Number(a) - Number(b))
+              .map(([p, t]) => `${p}限 ${t.room}`).join('・')}`,
+            temp.classroom && `教室 ${temp.classroom}`,
+            targetName(temp.course_code) && `対象 ${targetName(temp.course_code)}`,
+            temp.note,
+          ].filter(Boolean).map((t) => <span key={String(t)}><span className="mx-1.5 text-fg-subtle">·</span>{t}</span>)}
+        </p>
+      </div>
+      <span className="flex-shrink-0 flex items-center gap-1">
+        <button type="button" aria-label="編集" onClick={() => startEditTemp(temp)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
+        <button type="button" aria-label="削除" onClick={() => removeTemp(temp)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
+      </span>
+    </li>
+  );
+
+  /** 一覧の 1 行: 授業の変更（休講・変更・補講） */
+  const renderEx = (r: Row, nested: boolean) => {
+    // 時限: 登録した時限、なければ既定値の時限（実際の時限を出す）
+    const ps = r.periods?.length ? r.periods : usualOf(courses.find((c) => c.course_id === r.course_id), courseDefaults, r.course_code ?? '')?.periods ?? [];
+    return (
+  <li key={r.id} className={`${ROW_CLASS} ${nested ? NESTED_CLASS : ''}`}>
+        <div className="min-w-0 text-sm">
+          {/* 1 行目: 種類のしるしと授業名 */}
+          <p className="flex items-center gap-2">
+            <span className={`flex-shrink-0 inline-flex items-center h-5 px-2 rounded-full border text-xs font-bold ${KIND_CLASS[r.kind]}`}><span className="pill-text">{KIND_LABEL[r.kind]}</span></span>
+            <span className="font-semibold text-fg truncate">{courseName(r.course_id)}</span>
+          </p>
+          {/* 2 行目: 日付・時限・時刻・教室・対象・メモ */}
+          <p className="mt-1 text-fg-muted">
+            <span className="font-semibold text-fg tabular-nums">{dateLabel(r.date)}</span>
+            {[
+              ps.length > 0 && `${[...ps].sort((a, b) => a - b).join('・')}限`,
+              Object.values(r.period_times ?? {}).some((t) => t.start || t.end) && `時刻 ${Object.entries(r.period_times ?? {})
+                .filter(([, t]) => t.start || t.end)
+                .sort(([a], [b]) => Number(a) - Number(b))
+                .map(([p, t]) => `${p}限 ${t.start ?? ''}〜${t.end ?? ''}`).join('・')}`,
+              Object.values(r.period_times ?? {}).some((t) => t.room) && `教室 ${Object.entries(r.period_times ?? {})
+                .filter(([, t]) => t.room)
+                .sort(([a], [b]) => Number(a) - Number(b))
+                .map(([p, t]) => `${p}限 ${t.room}`).join('・')}`,
+              r.classroom && `教室 ${r.classroom}`,
+              targetName(r.course_code) && `対象 ${targetName(r.course_code)}`,
+              r.note,
+            ].filter(Boolean).map((t) => <span key={String(t)}><span className="mx-1.5 text-fg-subtle">·</span>{t}</span>)}
+          </p>
+        </div>
+        <span className="flex-shrink-0 flex items-center gap-1">
+          <button type="button" aria-label="編集" onClick={() => startEdit(r)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
+          <button type="button" aria-label="削除" onClick={() => remove(r)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
+        </span>
+      </li>
+    );
+  };
+
   return (
     <div className="space-y-3">
-      {/* 登録済み（今日以降） */}
-      {rows.length === 0 && extraRows.length === 0 ? (
-        <p className="text-sm text-fg-muted">これからの授業の変更はありません。</p>
+      {/* 絞り込み（種類ごと） */}
+      {listItems.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="種類で絞り込む">
+          {FILTERS.map((f) => (
+            <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}
+              className={`h-8 px-3 rounded-full border text-sm font-semibold transition-colors ${filter === f.key ? 'bg-accent-soft border-accent text-accent' : 'bg-surface border-line text-fg-muted hover:text-fg'}`}>
+              <span className="pill-text">{f.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* 登録済み（今日以降）。日付の順に 1 つの一覧にし、月ごとに見出しを付ける。休みの中の予定は、休みの下に字下げして出す */}
+      {shown.length === 0 ? (
+        <p className="text-sm text-fg-muted">{listItems.length === 0 ? 'これからの予定はありません。' : 'この種類の予定はありません。'}</p>
       ) : (
-        <ul className="divide-y divide-line border border-line rounded-lg">
-          {/* 授業の変更と臨時授業を、日付の順に 1 つの一覧にする */}
-          {[...rows.map((r) => ({ date: r.date, ex: r, temp: undefined })), ...extraRows.map((r) => ({ date: r.date, ex: undefined, temp: r }))]
-            .sort((a, b) => a.date.localeCompare(b.date))
-            .map(({ ex: r, temp }) => {
-            if (temp) {
-              return (
-                <li key={`t${temp.id}`} className="flex items-start justify-between gap-3 px-4 py-2.5">
-                  <div className="min-w-0 text-sm">
-                    <p className="flex items-center gap-2">
-                      <span className={`flex-shrink-0 inline-flex items-center h-5 px-2 rounded-full border text-xs font-bold ${TEMP_CLASS}`}><span className="pill-text">臨時</span></span>
-                      <span className="font-semibold text-fg truncate">{temp.name}</span>
-                    </p>
-                    <p className="mt-1 text-fg-muted">
-                      <span className="font-semibold text-fg tabular-nums">{dateLabel(temp.date)}</span>
-                      {[
-                        `${[...temp.periods].sort((a, b) => a - b).join('・')}限`,
-                        Object.values(temp.period_times ?? {}).some((t) => t.start || t.end) && `時刻 ${Object.entries(temp.period_times ?? {})
-                          .filter(([, t]) => t.start || t.end)
-                          .sort(([a], [b]) => Number(a) - Number(b))
-                          .map(([p, t]) => `${p}限 ${t.start ?? ''}〜${t.end ?? ''}`).join('・')}`,
-                        Object.values(temp.period_times ?? {}).some((t) => t.room) && `教室 ${Object.entries(temp.period_times ?? {})
-                          .filter(([, t]) => t.room)
-                          .sort(([a], [b]) => Number(a) - Number(b))
-                          .map(([p, t]) => `${p}限 ${t.room}`).join('・')}`,
-                        temp.classroom && `教室 ${temp.classroom}`,
-                        targetName(temp.course_code) && `対象 ${targetName(temp.course_code)}`,
-                        temp.note,
-                      ].filter(Boolean).map((t) => <span key={String(t)}><span className="mx-1.5 text-fg-subtle">·</span>{t}</span>)}
-                    </p>
-                  </div>
-                  <span className="flex-shrink-0 flex items-center gap-1">
-                    <button type="button" aria-label="編集" onClick={() => startEditTemp(temp)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
-                    <button type="button" aria-label="削除" onClick={() => removeTemp(temp)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
-                  </span>
-                </li>
-              );
-            }
-            if (!r) return null;
-            // 時限: 登録した時限、なければ既定値の時限（実際の時限を出す）
-            const ps = r.periods?.length ? r.periods : usualOf(courses.find((c) => c.course_id === r.course_id), courseDefaults, r.course_code ?? '')?.periods ?? [];
-            return (
-              <li key={r.id} className="flex items-start justify-between gap-3 px-4 py-2.5">
-                <div className="min-w-0 text-sm">
-                  {/* 1 行目: 種類のしるしと授業名 */}
-                  <p className="flex items-center gap-2">
-                    <span className={`flex-shrink-0 inline-flex items-center h-5 px-2 rounded-full border text-xs font-bold ${KIND_CLASS[r.kind]}`}><span className="pill-text">{KIND_LABEL[r.kind]}</span></span>
-                    <span className="font-semibold text-fg truncate">{courseName(r.course_id)}</span>
-                  </p>
-                  {/* 2 行目: 日付・時限・時刻・教室・対象・メモ */}
-                  <p className="mt-1 text-fg-muted">
-                    <span className="font-semibold text-fg tabular-nums">{dateLabel(r.date)}</span>
-                    {[
-                      ps.length > 0 && `${[...ps].sort((a, b) => a - b).join('・')}限`,
-                      Object.values(r.period_times ?? {}).some((t) => t.start || t.end) && `時刻 ${Object.entries(r.period_times ?? {})
-                        .filter(([, t]) => t.start || t.end)
-                        .sort(([a], [b]) => Number(a) - Number(b))
-                        .map(([p, t]) => `${p}限 ${t.start ?? ''}〜${t.end ?? ''}`).join('・')}`,
-                      Object.values(r.period_times ?? {}).some((t) => t.room) && `教室 ${Object.entries(r.period_times ?? {})
-                        .filter(([, t]) => t.room)
-                        .sort(([a], [b]) => Number(a) - Number(b))
-                        .map(([p, t]) => `${p}限 ${t.room}`).join('・')}`,
-                      r.classroom && `教室 ${r.classroom}`,
-                      targetName(r.course_code) && `対象 ${targetName(r.course_code)}`,
-                      r.note,
-                    ].filter(Boolean).map((t) => <span key={String(t)}><span className="mx-1.5 text-fg-subtle">·</span>{t}</span>)}
-                  </p>
-                </div>
-                <span className="flex-shrink-0 flex items-center gap-1">
-                  <button type="button" aria-label="編集" onClick={() => startEdit(r)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
-                  <button type="button" aria-label="削除" onClick={() => remove(r)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
-                </span>
-              </li>
-            );
-          })}
+        <ul className="border border-line rounded-lg overflow-hidden">
+          {shown.map(({ item, nested, month }) => (
+            <Fragment key={`${item.type}${item.row.id}`}>
+              {month && <li className="px-4 pt-2 pb-1 text-xs font-bold text-fg-subtle bg-surface-2 border-t border-line first:border-t-0">{month}</li>}
+              {item.type === 'break' ? renderBreak(item.row) : item.type === 'temp' ? renderTemp(item.row, nested) : renderEx(item.row, nested)}
+            </Fragment>
+          ))}
         </ul>
       )}
 
       {/* 追加 */}
-      {!draft ? (
+      {!draft && !breakDraft ? (
         <button type="button" onClick={() => setDraft({ ...emptyDraft(), date: today })} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full border border-line-strong text-fg hover:bg-surface-3 transition-colors">
           <FiPlus size={14} aria-hidden="true" />
-          <span className="pill-text text-sm font-bold">授業の変更を登録</span>
+          <span className="pill-text text-sm font-bold">予定を登録</span>
         </button>
       ) : (
         <div id="ex-form" className="scroll-mt-20 rounded-lg bg-surface-2 px-4 py-3 space-y-3">
-          {draft.id != null && <p className="text-sm font-bold text-fg">{draft.source === 'extra' ? '臨時授業を編集' : '変更を編集'}</p>}
-          {/* 1. 授業（選ぶと、いつもの授業の内容が下の欄に入る） */}
+          {editingId != null && <p className="text-sm font-bold text-fg">{mode === 'break' ? '休みを編集' : mode === 'temp' ? '臨時授業を編集' : '変更を編集'}</p>}
+          {/* 種類（下の欄が種類に合わせて変わる）。編集中は、休みとそれ以外のあいだでは切り替えない */}
+          <div>
+            <p className="text-sm font-semibold text-fg mb-1">種類</p>
+            <div role="radiogroup" aria-label="種類" className="inline-flex flex-wrap rounded-md border border-line overflow-hidden bg-surface">
+              {MODES.map((m, i) => {
+                const locked = editingId != null && (m.key === 'break') !== (mode === 'break');
+                return (
+                  <button key={m.key} type="button" role="radio" aria-checked={mode === m.key} disabled={locked} onClick={() => changeMode(m.key)}
+                    className={`h-9 px-3.5 text-sm font-semibold transition-colors disabled:opacity-40 ${i > 0 ? 'border-l border-line' : ''} ${mode === m.key ? 'bg-accent-soft text-accent' : 'text-fg-muted hover:text-fg'}`}>
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-xs text-fg-subtle">臨時授業は LMS にない授業、休みは期間でいつもの授業をなくす日（長期休み・休校日）です。</p>
+          </div>
+
+          {breakDraft ? (
+            <>
+              <div className="flex flex-wrap gap-4">
+                <div className="flex-1 min-w-48">
+                  <label htmlFor="sb-name" className="block text-sm font-semibold text-fg mb-1">名前</label>
+                  <input id="sb-name" value={breakDraft.name} maxLength={50} onChange={(e) => setBreakDraft({ ...breakDraft, name: e.target.value })} placeholder="例: 冬休み" className={`${inputClass} w-full`} />
+                </div>
+                <div>
+                  <label htmlFor="sb-target" className="block text-sm font-semibold text-fg mb-1">対象</label>
+                  <select id="sb-target" value={breakDraft.courseCode} onChange={(e) => setBreakDraft({ ...breakDraft, courseCode: e.target.value })} className={inputClass}>
+                    <option value="">全コース共通</option>
+                    {courseOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+                  </select>
+                </div>
+              </div>
+              <fieldset>
+                <legend className="text-sm font-semibold text-fg mb-1">期間（1 日だけなら同じ日）</legend>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input type="date" aria-label="最初の日" value={breakDraft.start}
+                    // 最初の日を最後の日より後にしたら、最後の日もそろえる
+                    onChange={(e) => setBreakDraft({ ...breakDraft, start: e.target.value, end: breakDraft.end && breakDraft.end < e.target.value ? e.target.value : breakDraft.end })}
+                    className={`${inputClass} tabular-nums`} />
+                  <span className="text-fg-muted">〜</span>
+                  <input type="date" aria-label="最後の日" value={breakDraft.end} min={breakDraft.start || undefined} onChange={(e) => setBreakDraft({ ...breakDraft, end: e.target.value })} className={`${inputClass} tabular-nums`} />
+                </div>
+                {breakDraft.start && breakDraft.end && breakDraft.start <= breakDraft.end && (
+                  <p className="mt-1 text-xs text-fg-muted tabular-nums">{breakPeriodText({ start_date: breakDraft.start, end_date: breakDraft.end })}</p>
+                )}
+                <p className="mt-1 text-xs text-fg-subtle">その期間は、時間割・授業前の通知・カレンダー連携にいつもの授業を出しません。補講や臨時授業は出ます。</p>
+              </fieldset>
+              <div>
+                <label htmlFor="sb-note" className="block text-sm font-semibold text-fg mb-1">メモ（任意）</label>
+                <input id="sb-note" value={breakDraft.note} maxLength={200} onChange={(e) => setBreakDraft({ ...breakDraft, note: e.target.value })} placeholder="例: 1/7（木）から授業再開" className={`${inputClass} w-full`} />
+              </div>
+              {breakProblem && <p role="alert" className="text-xs text-down font-semibold">{breakProblem}</p>}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setBreakDraft(null)} className="h-9 px-4 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-sm font-bold">やめる</span></button>
+                <button type="button" onClick={saveBreak} disabled={!!breakProblem || saving} className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent disabled:opacity-50"><span className="text-sm font-bold">{saving ? '保存中...' : breakDraft.id != null ? '保存' : '登録'}</span></button>
+              </div>
+            </>
+          ) : draft && (<>
+          {/* 1. 授業（選ぶと、いつもの授業の内容が下の欄に入る）。臨時授業にはない */}
+          {!isTemp && (
           <div>
             <label htmlFor="ex-course" className="block text-sm font-semibold text-fg mb-1">授業</label>
             <select id="ex-course" value={draft.courseId} onChange={(e) => changeDraft({ courseId: e.target.value }, true)} className={`${inputClass} w-full max-w-md`}>
               <option value="">選んでください</option>
-              <option value={TEMP}>LMS にない授業（臨時授業）</option>
               {/* 授業ではない名目上のコースは選べない */}
               {courses
                 .filter((c) => !courseDefaults.some((d) => d.course_id === c.course_id && d.course_code === null && d.not_a_class))
                 .map((c) => <option key={c.course_id} value={c.course_id}>{c.name}</option>)}
             </select>
           </div>
+          )}
 
           {/* 臨時授業: 授業名（LMS にないので名前を入れる） */}
           {isTemp && (
@@ -700,6 +915,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
             <button type="button" onClick={() => setDraft(null)} className="h-9 px-4 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-sm font-bold">やめる</span></button>
             <button type="button" onClick={save} disabled={!!problem || saving} className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent disabled:opacity-50"><span className="text-sm font-bold">{saving ? '保存中...' : draft.id != null ? '保存' : '登録'}</span></button>
           </div>
+          </>)}
         </div>
       )}
     </div>

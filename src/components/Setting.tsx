@@ -13,7 +13,6 @@ import LmsCourseSettings from "./LmsCourseSettings";
 import AvatarSettings from "./AvatarSettings";
 import AdminCourseDefaults from "./AdminCourseDefaults";
 import AdminClassExceptions from "./AdminClassExceptions";
-import AdminSchoolBreaks from "./AdminSchoolBreaks";
 import AttendanceLogView from "./AttendanceLogView";
 import RootRoles from "./RootRoles";
 import RootMenuVisibility from "./RootMenuVisibility";
@@ -72,8 +71,7 @@ const SECTIONS: { id: string; label: string; group: SettingGroup }[] = [
   { id: 'settings-display', label: '表示', group: 'general' },
   { id: 'settings-account', label: 'アカウント', group: 'general' },
   { id: 'settings-admin-defaults', label: 'コースの既定値', group: 'admin' },
-  { id: 'settings-admin-exceptions', label: '授業の変更', group: 'admin' },
-  { id: 'settings-admin-breaks', label: '休み', group: 'admin' },
+  { id: 'settings-admin-exceptions', label: '授業の予定', group: 'admin' },
   { id: 'settings-root-menus', label: 'メニューの表示', group: 'root' },
   { id: 'settings-root-roles', label: '権限の管理', group: 'root' },
   { id: 'settings-root-attendlog', label: '送信の記録', group: 'root' },
@@ -470,17 +468,14 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
           </>)}
 
           {/* admin のタブ・root のタブ */}
-          {/* 管理者だけ: コースの既定値（曜日・時限・時刻・教室）と、授業の変更（休講・補講など） */}
+          {/* 管理者だけ: コースの既定値（曜日・時限・時刻・教室）と、授業の予定（休み・休講・補講など） */}
           {isAdmin && group === 'admin' && (
             <>
             <SettingsCard id="settings-admin-defaults" title="コースの既定値" description="コースごとの曜日・時限・時刻・教室・担当の先生の既定値です。学生の時間割はこの値を使います。授業ではない名目上のコースも指定できます。">
               <AdminCourseDefaults onChanged={onSettingsSaved} />
             </SettingsCard>
-            <SettingsCard id="settings-admin-exceptions" title="授業の変更" description="休講・時刻や教室の変更・補講と、LMS にない臨時授業を、日付を指定して登録します。その日は時間割・授業前の通知・カレンダー連携でこちらを優先します。">
+            <SettingsCard id="settings-admin-exceptions" title="授業の予定" description="休み（長期休み・休校日）・休講・時刻や教室の変更・補講と、LMS にない臨時授業を、日付を指定して登録します。その日は時間割・授業前の通知・カレンダー連携でこちらを優先します。">
               <AdminClassExceptions onChanged={onSettingsSaved} />
-            </SettingsCard>
-            <SettingsCard id="settings-admin-breaks" title="休み" description="長期休み（夏休み・冬休みなど）や休校日（大学祭・入試など）を、期間で登録します。その期間は、時間割・授業前の通知・カレンダー連携にいつもの授業を出しません。補講や臨時授業は出ます。">
-              <AdminSchoolBreaks onChanged={onSettingsSaved} />
             </SettingsCard>
             </>
           )}
