@@ -28,7 +28,7 @@ import { isDebugAttend } from '../lib/debugAttend';
 import { readAttendPrompt, type AttendPromptInfo } from '../lib/attendPrompt';
 import { applyClassExceptions, fetchClassExceptions, type ClassException } from '../lib/classExceptions';
 import { breakOn, breakPeriodLabel, fetchSchoolBreaks, type SchoolBreak } from '../lib/schoolBreaks';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useUnifiedAssignments } from '../hooks/useUnifiedAssignments';
 import { useAttendance, type AttendanceMap } from '../hooks/useAttendance';
@@ -840,17 +840,34 @@ interface TimetableContainerProps {
   weeklySubjects: Record<Day, Subject[]>;
   /** 課題数を出すための科目一覧（課題ページと同じもの） */
   subjects: AssignmentSubject[];
-  /** 今週のイレギュラーな授業回（休講・時刻や教室の変更・補講） */
+  /** 今週から eventsUntil までのイレギュラーな授業回（休講・時刻や教室の変更・補講・臨時授業） */
   exceptions?: ClassException[];
-  /** 今週の休み（長期休み・休校日） */
+  /** 今週から eventsUntil までにかかる休み（長期休み・休校日） */
   breaks?: SchoolBreak[];
+  /** exceptions・breaks を読んである最後の日（YYYY-MM-DD）。それより先の週は、開いたときに読む */
+  eventsUntil?: string;
 }
 
 const NO_EXCEPTIONS: ClassException[] = [];
 const NO_BREAKS: SchoolBreak[] = [];
 
+/** 月曜（YYYY-MM-DD）から、その週の各曜日の日付 */
+function datesFromMonday(mon: string): Record<Day, string> {
+  const monday = new Date(`${mon}T12:00:00`);
+  return Object.fromEntries(WEEKDAYS.map((d, i) => {
+    const x = new Date(monday); x.setDate(monday.getDate() + i);
+    return [d, toYmd(x)];
+  })) as Record<Day, string>;
+}
+
+/** ある週（mon〜fri）の授業の変更・臨時授業と休みを、まとめて読む（どの週の分か mon も返す） */
+async function fetchWeekEvents(userId: string, mon: string, fri: string) {
+  const [exceptions, breaks] = await Promise.all([fetchClassExceptions(userId, mon, fri), fetchSchoolBreaks(userId, mon, fri)]);
+  return { mon, exceptions, breaks };
+}
+
 export const TimetableContainer: React.FC<TimetableContainerProps> = ({
-  isWeeklyView, onChangeView, isProfileSet, weeklySubjects: regularWeek, subjects, exceptions = NO_EXCEPTIONS, breaks = NO_BREAKS,
+  isWeeklyView, onChangeView, isProfileSet, weeklySubjects: regularWeek, subjects, exceptions = NO_EXCEPTIONS, breaks = NO_BREAKS, eventsUntil,
 }) => {
   const now = useNow();
   const today = weekdayOf(now);
@@ -877,36 +894,45 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
   const showToday = useCallback(() => { setShowCourses(false); onChangeView(false); }, [onChangeView]);
   // 週の表で見ている週（0 = 今週、1 = 次の週…）。今日・次の授業はいつも今週
   const [weekOffset, setWeekOffset] = useState(0);
-  const shownDates = useMemo(() => {
-    if (weekOffset === 0) return weekDates;
+  const datesOfWeek = useCallback((offset: number) => {
     const monday = mondayOf(new Date(`${todayYmd}T12:00:00`));
-    monday.setDate(monday.getDate() + weekOffset * 7);
-    return Object.fromEntries(WEEKDAYS.map((d, i) => {
-      const x = new Date(monday); x.setDate(monday.getDate() + i);
-      return [d, toYmd(x)];
-    })) as Record<Day, string>;
-  }, [weekOffset, weekDates, todayYmd]);
-  // 今週以外の週の授業の変更・臨時授業は、その週を開いたときに読む
+    monday.setDate(monday.getDate() + offset * 7);
+    return datesFromMonday(toYmd(monday));
+  }, [todayYmd]);
+  const shownDates = useMemo(() => (weekOffset === 0 ? weekDates : datesOfWeek(weekOffset)), [weekOffset, weekDates, datesOfWeek]);
+
+  // 予定（休み・授業の変更・臨時授業）は、eventsUntil の日までは最初にまとめて読んである（exceptions・breaks）。
+  // その範囲の週は、手元のデータから計算するだけ（読み込み待ちがないので、ちらつかない）。
+  // 範囲より先の週だけ、開いたときに読む。読み終わるまでは前に出していた週をそのまま出す
+  // （「まだ読んでいない」を「予定はない」として、いつもの授業を出さない）
+  const covered = weekOffset === 0 || (!!eventsUntil && shownDates.Fri <= eventsUntil);
   const user = useCurrentUser();
-  const otherWeek = useQuery({
-    queryKey: ['classExceptions', shownDates.Mon, shownDates.Fri],
-    queryFn: () => fetchClassExceptions(user!.id, shownDates.Mon, shownDates.Fri),
-    enabled: weekOffset !== 0 && !!user,
+  const queryClient = useQueryClient();
+  const weekQuery = useCallback((dates: Record<Day, string>) => ({
+    queryKey: ['weekEvents', dates.Mon, dates.Fri],
+    queryFn: () => fetchWeekEvents(user!.id, dates.Mon, dates.Fri),
     staleTime: 5 * 60 * 1000,
-  });
-  const otherWeekBreaks = useQuery({
-    queryKey: ['schoolBreaks', shownDates.Mon, shownDates.Fri],
-    queryFn: () => fetchSchoolBreaks(user!.id, shownDates.Mon, shownDates.Fri),
-    enabled: weekOffset !== 0 && !!user,
-    staleTime: 5 * 60 * 1000,
-  });
-  const shownBreaks = weekOffset === 0 ? breaks : otherWeekBreaks.data ?? NO_BREAKS;
+  }), [user]);
+  const farWeek = useQuery({ ...weekQuery(shownDates), enabled: !covered && !!user, placeholderData: keepPreviousData });
+  // 範囲より先を見ているときは、その次の週も先に読んでおく
+  useEffect(() => {
+    const next = datesOfWeek(weekOffset + 1);
+    if (user && eventsUntil && next.Fri > eventsUntil) queryClient.prefetchQuery(weekQuery(next));
+  }, [user, queryClient, weekQuery, datesOfWeek, weekOffset, eventsUntil]);
+  const farEvents = covered ? null : farWeek.data ?? null;
+  const loadingWeek = !covered && (!farWeek.data || farWeek.isPlaceholderData);
+  // 出す週: 範囲の中なら見ている週。範囲の外は読んだ週（まだ何も読んでいなければ、その前の週＝範囲の最後の週）
+  const gridDates = useMemo(
+    () => (covered ? shownDates : farEvents ? datesFromMonday(farEvents.mon) : datesOfWeek(weekOffset - 1)),
+    [covered, shownDates, farEvents, datesOfWeek, weekOffset],
+  );
+  const shownBreaks = farEvents ? farEvents.breaks : breaks;
   const shownWeek = useMemo(() => {
-    if (weekOffset === 0) return weeklySubjects;
+    if (gridDates.Mon === weekDates.Mon) return weeklySubjects;
     const all = Object.values(regularWeek).flat();
-    const ex = otherWeek.data ?? NO_EXCEPTIONS;
-    return Object.fromEntries(WEEKDAYS.map((d) => [d, applyClassExceptions(regularWeek[d] ?? [], ex, shownDates[d], d, all, shownBreaks)])) as Record<Day, Subject[]>;
-  }, [weekOffset, weeklySubjects, regularWeek, otherWeek.data, shownBreaks, shownDates]);
+    const ex = farEvents ? farEvents.exceptions : exceptions;
+    return Object.fromEntries(WEEKDAYS.map((d) => [d, applyClassExceptions(regularWeek[d] ?? [], ex, gridDates[d], d, all, shownBreaks)])) as Record<Day, Subject[]>;
+  }, [gridDates, weekDates, weeklySubjects, regularWeek, farEvents, exceptions, shownBreaks]);
   const { items } = useUnifiedAssignments(subjects);
   const lmsIssue = useLmsIssue();
   // 出席率（LMS の出欠）。1 日 1 回取得し、端末にキャッシュする
@@ -988,7 +1014,10 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
                 </div>
                 <button type="button" onClick={() => setWeekOffset((w) => w + 1)} aria-label="次の週" className="w-9 h-9 rounded-full flex items-center justify-center text-fg hover:bg-surface-3 transition-colors"><FiChevronRight size={20} /></button>
               </div>
-              <WeekGrid weeklySubjects={shownWeek} now={now} dates={shownDates} isCurrentWeek={weekOffset === 0} breaks={shownBreaks} />
+              {/* 範囲より先の週を読んでいる間は、前に出していた週を少し薄くして出す */}
+              <div className={`transition-opacity ${loadingWeek ? 'opacity-60' : ''}`} aria-busy={loadingWeek}>
+                <WeekGrid weeklySubjects={shownWeek} now={now} dates={gridDates} isCurrentWeek={gridDates.Mon === weekDates.Mon} breaks={shownBreaks} />
+              </div>
             </>
           ) : (
             <>

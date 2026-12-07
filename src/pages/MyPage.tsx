@@ -32,6 +32,9 @@ function isDay(key: unknown): key is Day {
 
 // 授業開始前の通知（サーバー側）は supabase/functions/_shared/reminders.ts の PERIOD_STARTS を使うので、変更時は両方揃えること
 
+/** 休み・授業の変更を、今週から何週分まとめて読むか（半年分。それより先の週は、週の表で開いたときに読む） */
+const EVENTS_WEEKS = 26;
+
 type TimetableRpcData = {
   id: number;
   name: string;
@@ -116,10 +119,12 @@ export default function MyPage() {
   const navigate = useNavigate();
   const [isWeeklyView, setIsWeeklyView] = useState(false);
   const [weeklySubjects, setWeeklySubjects] = useState<Record<Day, Subject[]>>({ Mon: [], Tue: [], Wed: [], Thu: [], Fri: [] });
-  // 今週のイレギュラーな授業回（休講・時刻や教室の変更・補講）。管理者が登録したもの
+  // 今週から EVENTS_WEEKS 週分のイレギュラーな授業回（休講・時刻や教室の変更・補講・臨時授業）。管理者が登録したもの
   const [classExceptions, setClassExceptions] = useState<ClassException[]>([]);
-  // 今週の休み（長期休み・休校日）
+  // 同じ期間にかかる休み（長期休み・休校日）
   const [schoolBreaks, setSchoolBreaks] = useState<SchoolBreak[]>([]);
+  // 上の 2 つを読んである最後の日（それより先の週は、週の表で開いたときに読む）
+  const [eventsUntil, setEventsUntil] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [autoOpenEnabled, setAutoOpenEnabled] = useState(false);
   const [openedSubjects, setOpenedSubjects] = useState<string[]>([]);
@@ -187,17 +192,19 @@ export default function MyPage() {
       }
 
       // 時間割は LMS のコースから作ったもの（get_effective_timetable）
-      // 今週（土日は次の週）の月〜金のイレギュラーな授業回と休みも一緒に読む
+      // 今週（土日は次の週）から EVENTS_WEEKS 週分のイレギュラーな授業回と休みも、まとめて読む
+      // （週の表で先の週に移っても読み込み待ちがなく、ちらつかない。件数は少ないので一度に読める）
       const monday = mondayOf(nowInJst());
-      const friday = new Date(monday); friday.setDate(monday.getDate() + 4);
+      const until = new Date(monday); until.setDate(monday.getDate() + EVENTS_WEEKS * 7 - 3);
       const [timetableRes, profileRes, exceptions, breaks] = await Promise.all([
         supabase.rpc('get_effective_timetable', { p_user_id: user.id }),
         supabase.from('profiles').select('class_start_action').eq('user_id', user.id).maybeSingle(),
-        fetchClassExceptions(user.id, toYmd(monday), toYmd(friday)),
-        fetchSchoolBreaks(user.id, toYmd(monday), toYmd(friday)),
+        fetchClassExceptions(user.id, toYmd(monday), toYmd(until)),
+        fetchSchoolBreaks(user.id, toYmd(monday), toYmd(until)),
       ]);
       setClassExceptions(exceptions);
       setSchoolBreaks(breaks);
+      setEventsUntil(toYmd(until));
       if (timetableRes.error) {
         console.error("時間割の取得に失敗しました:", timetableRes.error);
         setLoading(false);
@@ -298,6 +305,7 @@ export default function MyPage() {
           <TimetableContainer
             exceptions={classExceptions}
             breaks={schoolBreaks}
+            eventsUntil={eventsUntil}
             isWeeklyView={isWeeklyView}
             onChangeView={setIsWeeklyView}
             isProfileSet={isProfileSet}
