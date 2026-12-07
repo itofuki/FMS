@@ -96,8 +96,13 @@ function offDayOf(usual: Usual | null, date: string): boolean {
   return !!(usual?.wday && date && new Date(`${date}T12:00:00`).getDay() !== WEEKDAY_INDEX[usual.wday]);
 }
 
-/** その日の授業の時限（入れ始め）: いつもの曜日ならいつもの時限すべて、ほかの曜日なら何も選ばない（足す時限を選ぶ） */
-const startPeriodsOf = (usual: Usual | null, date: string) => (offDayOf(usual, date) ? [] : [...(usual?.periods ?? [])]);
+/** 休み（長期休み・休校日）。course_code が null なら全コース */
+type BreakRow = { name: string; course_code: string | null; start_date: string; end_date: string };
+
+/** その日が入っている休みのうち、その対象（コース）に当てはまるもの。休みの日は、いつもの授業はない */
+function breakFor(breaks: BreakRow[], date: string, courseCode: string): BreakRow | undefined {
+  return breaks.find((b) => b.start_date <= date && date <= b.end_date && (b.course_code == null || b.course_code === courseCode));
+}
 
 /** 登録される内容の説明（例: 休講（2限）） */
 function planLabel(kind: Kind, periods: number[] | null): string {
@@ -141,10 +146,24 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   const [courseDefaults, setCourseDefaults] = useState<CourseDefault[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
+  // 休み（長期休み・休校日）。休みの日は、いつもの曜日でも、いつもの授業はない（選んだ時限が補講になる）
+  const [breaks, setBreaks] = useState<BreakRow[]>([]);
   const today = toYmd(nowInJst());
 
+  /** その日に、いつもの授業がないか（いつもの曜日でない日・休みの日） */
+  const noUsualClass = (u: Usual | null, date: string, courseCode: string) => offDayOf(u, date) || !!breakFor(breaks, date, courseCode);
+  /** その日の授業の時限（入れ始め）: いつもの授業がある日ならいつもの時限すべて、ない日は何も選ばない（足す時限を選ぶ） */
+  const startPeriodsOf = (u: Usual | null, date: string, courseCode: string) => (noUsualClass(u, date, courseCode) ? [] : [...(u?.periods ?? [])]);
+
+  /** 今日以降にかかる休み */
+  const loadBreaks = useCallback(async (): Promise<BreakRow[]> => {
+    const { data, error } = await supabase.from('school_breaks').select('name, course_code, start_date, end_date').gte('end_date', today);
+    if (error) toast.error(`休みを読めませんでした: ${dbErrorText(error)}`);
+    return (data ?? []) as BreakRow[];
+  }, [today]);
+
   const load = useCallback(async () => {
-    const [c, r, o, d, x] = await Promise.all([
+    const [c, r, o, d, x, b] = await Promise.all([
       supabase.rpc('admin_list_lms_courses'),
       // 今日以降のもの（過ぎたものは出さない）
       supabase.from('class_exceptions')
@@ -158,7 +177,9 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
         .select('id, name, course_code, date, periods, period_times, classroom, note')
         .gte('date', today)
         .order('date'),
+      loadBreaks(),
     ]);
+    setBreaks(b);
     if (x.error) toast.error(`臨時授業を読めませんでした: ${dbErrorText(x.error)}`);
     setExtraRows((x.data ?? []) as ExtraRow[]);
     if (c.error) toast.error(`コースの一覧を読めませんでした: ${dbErrorText(c.error)}`);
@@ -167,9 +188,14 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     setCourses(((c.data ?? []) as LmsCourse[]).sort((a, b) => a.name.localeCompare(b.name, 'ja')));
     setRows((r.data ?? []) as Row[]);
     setCourseOptions(o);
-  }, [today]);
+  }, [today, loadBreaks]);
 
   useEffect(() => { load(); }, [load]);
+  // 入力を始めるたびに休みを読み直す（同じ画面の「休み」で足した休みも、すぐ当てはめる）
+  const editing = !!draft;
+  useEffect(() => {
+    if (editing) loadBreaks().then(setBreaks);
+  }, [editing, loadBreaks]);
 
   const courseName = (id: number) => courses.find((c) => c.course_id === id)?.name ?? `コース ${id}`;
   const targetName = (code: string | null) => (code ? courseOptions.find((o) => o.code === code)?.name ?? code : '');
@@ -181,10 +207,11 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     () => (draft ? usualOf(courses.find((c) => String(c.course_id) === draft.courseId), courseDefaults, draft.courseCode) : null),
     [draft, courses, courseDefaults],
   );
-  // 選んだ日がいつもの曜日でないか（その日の授業はすべて補講・振替になる）
-  const offDay = !!draft && !isTemp && offDayOf(usual, draft.date);
-  // 時刻を比べる元: いつもの曜日ならいつもの時刻、ほかの曜日・臨時授業なら時限の本来の時刻
-  const plain = isTemp || offDay;
+  // 選んだ日が休みか・いつもの曜日でないか（どちらも、いつもの授業はない日。その日の授業はすべて補講・振替になる）
+  const draftBreak = draft && !isTemp ? breakFor(breaks, draft.date, draft.courseCode) : undefined;
+  const offDay = !!draft && !isTemp && (offDayOf(usual, draft.date) || !!draftBreak);
+  // 時刻を比べる元: いつもの曜日ならいつもの時刻（休みの日も）、ほかの曜日・臨時授業なら時限の本来の時刻
+  const plain = isTemp || (!!draft && offDayOf(usual, draft.date));
   const selected = draft ? [...draft.periods].sort((a, b) => a - b) : [];
   const timeChanged = (p: number, key: 'start' | 'end') => !!draft && (draft.times[p]?.[key] ?? '') !== usualTimeOf(usual, p, plain)[key];
   const roomChanged = (p: number) => !!draft && (draft.rooms[p] ?? usualRoomOf(usual, p)).trim() !== usualRoomOf(usual, p);
@@ -343,9 +370,9 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       // 授業を選び直したら、日付をその授業のいつもの曜日のいちばん近い日にする（臨時授業は日付を変えない）
       if (courseChanged && !temp) next = { ...next, date: nextDateOf(u?.wday ?? null, today) };
       // 授業・対象を選び直したとき、日付がいつもの曜日とそうでない日のあいだで変わったときは、時限を入れ直す
-      const flipped = 'date' in patch && !temp && offDayOf(u, d.date) !== offDayOf(u, next.date);
+      const flipped = 'date' in patch && !temp && noUsualClass(u, d.date, d.courseCode) !== noUsualClass(u, next.date, next.courseCode);
       if (courseChanged || 'courseCode' in patch || flipped) {
-        const periods = temp ? [] : startPeriodsOf(u, next.date);
+        const periods = temp ? [] : startPeriodsOf(u, next.date, next.courseCode);
         const plainTimes = temp || offDayOf(u, next.date);
         next = {
           ...next,
@@ -361,7 +388,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   /** 登録済みの変更を編集する（登録した内容を、既定値に重ねてフォームに入れる） */
   const startEdit = (r: Row) => {
     const u = usualOf(courses.find((c) => c.course_id === r.course_id), courseDefaults, r.course_code ?? '');
-    const off = offDayOf(u, r.date);
+    const off = noUsualClass(u, r.date, r.course_code ?? '');
     const usualPeriods = u?.periods ?? [];
     // 登録した内容を「その日の授業の時限」に直す（休講は外した時限を除く・補講はいつもの時限に足す）
     const dayPeriods = r.kind === 'cancel'
@@ -592,7 +619,9 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                   </select>
                 </div>
               </div>
-              {offDay && usual?.wday && (
+              {draftBreak ? (
+                <p className="text-xs text-warn font-semibold">この日は休み（{draftBreak.name}）です（いつもの授業はない日です）。選んだ時限が補講になります。</p>
+              ) : offDay && usual?.wday && (
                 <p className="text-xs text-warn font-semibold">この日は{WEEKDAY_LABELS[usual.wday]}曜ではありません（既定値では授業がない日です）。選んだ時限が補講・振替になります。</p>
               )}
 
