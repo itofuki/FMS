@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { applyClassExceptions, type ClassException } from './classExceptions';
 import type { Subject } from '../components/Timetable';
+import { applyExceptionsForDate, type TimetableRowLike } from '../../supabase/functions/_shared/exceptions';
 
 const subj = (course: number, period: number, extra: Partial<Subject> = {}): Subject => ({
   id: `${course}-Wed-${period}`, wday: 'Wed', period, name: `授業${course}`, classroom: '361', teacher: '先生', ...extra,
@@ -74,4 +75,31 @@ describe('休み（長期休み・休校日）', () => {
   it('休みの期間の外の日は、いつもどおり（最後の日の翌日）', () => {
     expect(applyClassExceptions(day, [], '2026-11-27', 'Wed', day, [winter])).toHaveLength(3);
   });
+});
+
+describe('画面と通知・カレンダー連携で、同じ当てはめになる', () => {
+  // 同じ授業を、画面の形（Subject）とサーバーの形（時間割の行）の両方で用意する
+  const week = [subj(1, 1, { startTime: '09:30' }), subj(1, 2), subj(2, 3), { ...subj(3, 1), id: '3-Thu-1', wday: 'Thu' }];
+  const rows: TimetableRowLike[] = week.map((s) => ({
+    id: Number(s.id.split('-')[0]), name: s.name, wday: s.wday, period: s.period, classroom: s.classroom,
+    teacher: s.teacher, start_time: s.startTime ?? null, end_time: s.endTime ?? null,
+  }));
+  const winter = { id: 1, name: '冬休み', start_date: '2026-11-25', end_date: '2026-11-25', note: null };
+  const cases: [string, ClassException[], typeof winter[]][] = [
+    ['何もない', [], []],
+    ['休講', [ex({ kind: 'cancel', periods: [2] })], []],
+    ['変更（時限・時刻・教室）', [ex({ periods: [2, 4], period_times: { '4': { start: '14:00', room: '501' } } })], []],
+    ['補講（ほかの曜日の授業）', [ex({ kind: 'extra', course_id: 3, name: '授業3', periods: [3] })], []],
+    ['休み中の補講', [ex({ kind: 'extra', periods: [1, 2] })], [winter]],
+  ];
+  for (const [label, exs, breaks] of cases) {
+    it(label, () => {
+      const screen = applyClassExceptions(week.filter((s) => s.wday === 'Wed'), exs, '2026-11-25', 'Wed', week, breaks)
+        .filter((s) => s.status !== 'cancel')
+        .map((s) => [Number(s.id.replace(/^x/, '-').split('-')[0]), s.period, s.classroom, s.startTime ?? null, s.status ?? null]);
+      const server = applyExceptionsForDate(rows, exs, '2026-11-25', breaks)
+        .map((r) => [r.id, r.period, r.classroom, r.start_time ?? null, r.exception ?? null]);
+      expect(screen).toEqual(server);
+    });
+  }
 });
