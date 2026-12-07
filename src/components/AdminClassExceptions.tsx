@@ -1,10 +1,10 @@
 /* src/components/AdminClassExceptions.tsx
- * 設定の「管理者」タブの「授業の変更」。イレギュラーな授業回を日付を指定して登録する（class_exceptions）。
+ * 設定の「管理者」タブの「授業の変更」。イレギュラーな授業回を日付を指定して登録する（class_events）。
  * 種類は選ばない。授業と日付を選び、その日の実際の時限・時刻・教室を入れると、いつもの授業との違いから種類が決まる。
  *   - 休講             : いつもの時限を外した（すべて外せばその日の全時限）
  *   - 補講・振替       : いつもの時限に足した・いつもは授業のない曜日
  *   - 時刻・教室の変更 : それ以外（時刻・教室を変えた・時限を動かした）
- *   - 臨時授業         : LMS にない授業を、その日だけ足す（授業で「LMS にない授業」を選ぶ。extra_classes に保存）
+ *   - 臨時授業         : LMS にない授業を、その日だけ足す（授業で「LMS にない授業」を選ぶ。class_events に授業なしの補講として保存）
  * 登録した日は、時間割の画面・授業前の通知・カレンダー連携のすべてでこちらを優先する。
  * 対象は「全コース共通」か、特定のコース（IA・IS など）のユーザーだけ（コースの既定値と同じ）。
  *
@@ -36,7 +36,7 @@ type Row = {
   id: number; course_id: number; course_code: string | null; date: string; kind: Kind;
   periods: number[] | null; period_times: PeriodTimes | null; classroom: string | null; note: string | null;
 };
-/** 登録済みの臨時授業（LMS にない授業。extra_classes） */
+/** 登録済みの臨時授業（LMS にない授業。class_events の授業なしの補講） */
 type ExtraRow = {
   id: number; name: string; course_code: string | null; date: string;
   periods: number[]; period_times: PeriodTimes | null; classroom: string | null; note: string | null;
@@ -157,7 +157,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
 
   /** 今日以降にかかる休み */
   const loadBreaks = useCallback(async (): Promise<BreakRow[]> => {
-    const { data, error } = await supabase.from('school_breaks').select('name, course_code, start_date, end_date').gte('end_date', today);
+    const { data, error } = await supabase.from('class_events').select('name, course_code, start_date, end_date').eq('kind', 'break').gte('end_date', today);
     if (error) toast.error(`休みを読めませんでした: ${dbErrorText(error)}`);
     return (data ?? []) as BreakRow[];
   }, [today]);
@@ -166,17 +166,19 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     const [c, r, o, d, x, b] = await Promise.all([
       supabase.rpc('admin_list_lms_courses'),
       // 今日以降のもの（過ぎたものは出さない）
-      supabase.from('class_exceptions')
-        .select('id, course_id, course_code, date, kind, periods, period_times, classroom, note')
-        .gte('date', today)
-        .order('date').order('course_id'),
+      supabase.from('class_events')
+        .select('id, course_id, course_code, date:start_date, kind, periods, period_times, classroom, note')
+        .neq('kind', 'break').not('course_id', 'is', null)
+        .gte('start_date', today)
+        .order('start_date').order('course_id'),
       fetchCourseOptions(),
       supabase.from('lms_course_defaults').select('course_id, course_code, wday, periods, classroom, period_times, start_time, end_time, not_a_class'),
       // 臨時授業（LMS にない授業）も今日以降のもの
-      supabase.from('extra_classes')
-        .select('id, name, course_code, date, periods, period_times, classroom, note')
-        .gte('date', today)
-        .order('date'),
+      supabase.from('class_events')
+        .select('id, name, course_code, date:start_date, periods, period_times, classroom, note')
+        .eq('kind', 'extra').is('course_id', null)
+        .gte('start_date', today)
+        .order('start_date'),
       loadBreaks(),
     ]);
     setBreaks(b);
@@ -238,7 +240,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, usual, plan]);
 
-  /** 臨時授業（LMS にない授業）を extra_classes に保存する。授業の変更から臨時授業に切り替えて編集したときは、元の変更を消す */
+  /** 臨時授業（LMS にない授業）を、授業なしの補講として保存する。授業の変更から切り替えて編集したときは、その登録を書き換える */
   const saveTemp = async (d: Draft) => {
     // 時刻: 本来の時刻と違うところだけ。教室: 入れた時限だけ（臨時授業にはいつもの教室がない）
     const times: PeriodTimes = {};
@@ -250,19 +252,22 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       if (t.start || t.end || t.room) times[String(p)] = t;
     }
     const row = {
+      kind: 'extra',
+      course_id: null,
       name: d.name.trim(),
       course_code: d.courseCode || null,
-      date: d.date,
+      start_date: d.date,
+      end_date: d.date,
       periods: selected,
       period_times: Object.keys(times).length ? times : null,
       classroom: null,
       note: d.note.trim() || null,
     };
     setSaving(true);
-    const { error } = d.id != null && d.source === 'extra'
-      ? await supabase.from('extra_classes').update(row).eq('id', d.id)
-      : await supabase.from('extra_classes').insert(row);
-    if (!error && d.id != null && d.source === 'exception') await supabase.from('class_exceptions').delete().eq('id', d.id);
+    // 授業の変更から臨時授業に切り替えて編集したときも、同じ登録を書き換える（同じ表なので）
+    const { error } = d.id != null
+      ? await supabase.from('class_events').update(row).eq('id', d.id)
+      : await supabase.from('class_events').insert(row);
     setSaving(false);
     if (error) {
       toast.error(`登録できませんでした: ${dbErrorText(error)}`);
@@ -310,8 +315,10 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     }
     const row = {
       course_id: courseId,
+      name: null,
       course_code: code,
-      date: draft.date,
+      start_date: draft.date,
+      end_date: draft.date,
       kind: plan.kind,
       periods,
       period_times: Object.keys(times).length ? times : null,
@@ -319,15 +326,17 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       classroom: null,
       note: draft.note.trim() || null,
     };
-    const { error } = existing
-      ? await supabase.from('class_exceptions').update(row).eq('id', existing.id)
-      : await supabase.from('class_exceptions').insert(row);
+    // 臨時授業から切り替えたときは、その登録を書き換える（同じ授業・日の登録があれば、そちらを書き換えて臨時授業を消す）
+    const target = existing?.id ?? fromTemp;
+    const { error } = target != null
+      ? await supabase.from('class_events').update(row).eq('id', target)
+      : await supabase.from('class_events').insert(row);
     setSaving(false);
     if (error) {
       toast.error(`登録できませんでした: ${dbErrorText(error)}`);
       return;
     }
-    if (fromTemp != null) await supabase.from('extra_classes').delete().eq('id', fromTemp);
+    if (fromTemp != null && existing) await supabase.from('class_events').delete().eq('id', fromTemp);
     setDraft(null);
     await load();
     onChanged?.();
@@ -335,7 +344,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
 
   const removeTemp = async (row: ExtraRow) => {
     if (!window.confirm(`${dateLabel(row.date)} の臨時授業「${row.name}」を削除しますか？`)) return;
-    const { error } = await supabase.from('extra_classes').delete().eq('id', row.id);
+    const { error } = await supabase.from('class_events').delete().eq('id', row.id);
     if (error) {
       toast.error(`削除できませんでした: ${dbErrorText(error)}`);
       return;
@@ -346,7 +355,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
 
   const remove = async (row: Row) => {
     if (!window.confirm(`${dateLabel(row.date)} ${courseName(row.course_id)} の${KIND_LABEL[row.kind]}を削除しますか？`)) return;
-    const { error } = await supabase.from('class_exceptions').delete().eq('id', row.id);
+    const { error } = await supabase.from('class_events').delete().eq('id', row.id);
     if (error) {
       toast.error(`削除できませんでした: ${dbErrorText(error)}`);
       return;

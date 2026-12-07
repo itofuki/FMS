@@ -78,12 +78,13 @@ async function runClassReminders(supabase: SupabaseClient, now: Date) {
     .select("start_time, period_times")
     .or("start_time.not.is.null,period_times.not.is.null");
   if (shiftedError) throw shiftedError;
-  // 今日のイレギュラーな授業回（補講・時刻の変更）の開始時刻も見る
+  // 今日のイレギュラーな授業回（補講・臨時授業・時刻の変更）の開始時刻も見る
   const today = toJst(now).date;
   const { data: todayExceptions, error: exError } = await supabase
-    .from("class_exceptions")
+    .from("class_events")
     .select("period_times")
-    .eq("date", today)
+    .neq("kind", "break")
+    .eq("start_date", today)
     .not("period_times", "is", null);
   if (exError) throw exError;
   // 調整した開始時刻（以前の形の start_time と、時限ごとの period_times の start、今日のイレギュラーな授業回）

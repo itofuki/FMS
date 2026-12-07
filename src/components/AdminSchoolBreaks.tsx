@@ -1,5 +1,5 @@
 /* src/components/AdminSchoolBreaks.tsx
- * 設定の「管理者」タブの「休み」。長期休み（夏休み・冬休みなど）や休校日（大学祭・入試など）を、期間で登録する（school_breaks）。
+ * 設定の「管理者」タブの「休み」。長期休み（夏休み・冬休みなど）や休校日（大学祭・入試など）を、期間で登録する（class_events の kind = break）。
  * その期間は、対象（全コース共通か特定のコース）の学生の時間割・授業前の通知・カレンダー連携に、いつもの授業を出さない。
  * 休みの間でも、「授業の変更」の補講や「臨時授業」で登録した授業は出る。
  */
@@ -37,8 +37,9 @@ export default function AdminSchoolBreaks({ onChanged }: { onChanged?: () => voi
   const load = useCallback(async () => {
     // 今の休みと、これからの休み（終わったものは出さない）
     const [{ data, error }, options] = await Promise.all([
-      supabase.from('school_breaks')
+      supabase.from('class_events')
         .select('id, name, course_code, start_date, end_date, note')
+        .eq('kind', 'break')
         .gte('end_date', today)
         .order('start_date'),
       fetchCourseOptions(),
@@ -66,6 +67,7 @@ export default function AdminSchoolBreaks({ onChanged }: { onChanged?: () => voi
     if (!draft || problem) return;
     setSaving(true);
     const row = {
+      kind: 'break',
       name: draft.name.trim(),
       course_code: draft.courseCode || null,
       start_date: draft.start,
@@ -73,8 +75,8 @@ export default function AdminSchoolBreaks({ onChanged }: { onChanged?: () => voi
       note: draft.note.trim() || null,
     };
     const { error } = draft.id != null
-      ? await supabase.from('school_breaks').update(row).eq('id', draft.id)
-      : await supabase.from('school_breaks').insert(row);
+      ? await supabase.from('class_events').update(row).eq('id', draft.id)
+      : await supabase.from('class_events').insert(row);
     setSaving(false);
     if (error) {
       toast.error(`保存できませんでした: ${dbErrorText(error)}`);
@@ -87,7 +89,7 @@ export default function AdminSchoolBreaks({ onChanged }: { onChanged?: () => voi
 
   const remove = async (r: Row) => {
     if (!window.confirm(`「${r.name}」（${periodLabel(r)}）を削除しますか？`)) return;
-    const { error } = await supabase.from('school_breaks').delete().eq('id', r.id);
+    const { error } = await supabase.from('class_events').delete().eq('id', r.id);
     if (error) {
       toast.error(`削除できませんでした: ${dbErrorText(error)}`);
       return;
