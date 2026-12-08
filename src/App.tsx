@@ -23,26 +23,26 @@ const queryClient = new QueryClient({
   },
 });
 
-const router = createBrowserRouter([
+// 画面の一覧。日本語は「/…」、英語は「/en/…」に同じ画面を置く（言語は URL から決める。i18n/lang.ts）
+const pages = [
   {
-    path: "/",
-    element: <Layout />,
-    children: [
-      {
-        // トップの画面はなく、ログイン画面（ログイン済みならマイページ）へすぐ移る
-        index: true,
-        element: <RootRedirect />,
-      },
-      {
-        path: "login",
-        element: <LoginForm />,
-      },
-      {
-        path: "mypage",
-        element: <MyPage />,
-      },
-    ],
+    // トップの画面はなく、ログイン画面（ログイン済みならマイページ）へすぐ移る
+    index: true,
+    element: <RootRedirect />,
   },
+  {
+    path: "login",
+    element: <LoginForm />,
+  },
+  {
+    path: "mypage",
+    element: <MyPage />,
+  },
+];
+
+const router = createBrowserRouter([
+  { path: "/en", element: <Layout />, children: pages },
+  { path: "/", element: <Layout />, children: pages },
 ]);
 
 export default function App() {

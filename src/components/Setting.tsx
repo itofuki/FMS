@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "../lib/supabaseClient";
-import { Link, useNavigate } from "react-router-dom";
+import LocaleLink from "./LocaleLink";
+import { useLocaleNavigate } from "../i18n";
 import type { User } from "@supabase/supabase-js";
 import { toast } from 'sonner';
 import { Segmented, SettingRow, SettingRows, Switch } from "./ui/SettingControls";
@@ -83,7 +84,7 @@ type SettingProps = {
 };
 
 export default function Setting({ onSettingsSaved }: SettingProps) {
-  const navigate = useNavigate();
+  const navigate = useLocaleNavigate();
   const queryClient = useQueryClient();
   const { userRole, isRoot } = useUserProfile();
   const lmsIssue = useLmsIssue();
@@ -449,9 +450,9 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
                 hint={user.user_metadata?.full_name ? `@${user.user_metadata?.lms_username ?? ''} でログイン中` : 'ログイン中'}
               >
                 {lmsIssue === 'expired' || !getLmsSession() ? (
-                  <Link to="/login?relogin=1" className="inline-flex items-center h-8 px-3.5 rounded-full bg-warn-soft text-warn hover:underline">
+                  <LocaleLink to="/login?relogin=1" className="inline-flex items-center h-8 px-3.5 rounded-full bg-warn-soft text-warn hover:underline">
                     <span className="pill-text text-sm font-bold">LMS に再ログイン</span>
-                  </Link>
+                  </LocaleLink>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-up">
                     <span className="w-2 h-2 rounded-full bg-up" aria-hidden="true" />LMS に接続中

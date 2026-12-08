@@ -4,12 +4,14 @@
  * パスワードはどこにも保存しない。ログインと同時に「LMS 連携」も済む。
  */
 import { Suspense, lazy, useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { toast } from 'sonner';
 import { supabase } from "../lib/supabaseClient";
 import { clearLmsSession, getLmsSession, saveLmsSession } from "../lib/lms";
 import { ThemeToggleButton } from "../components/ThemeToggle";
 import { FiEye, FiEyeOff } from "react-icons/fi";
+import LangSwitch from "../components/LangSwitch";
+import { useLocaleNavigate, useT } from "../i18n";
 
 // 背景のアニメーション（元のトップページと同じ）。ログイン画面を開いたときだけ読み込む
 const ParticlesBackground = lazy(() => import("../components/ParticlesBackground"));
@@ -26,7 +28,6 @@ const DEFAULT_SITE = 'lms-tokyo.iput.ac.jp';
 
 // LMS の ID には「@」が入らない。入っていれば、以前のメールアドレスでのログインの名残（ブラウザの自動入力など）
 const looksLikeEmail = (v: string) => v.includes('@');
-const OLD_EMAIL_NOTICE = '以前のメールアドレスが入力されたため消しました。LMS の ID とパスワードを入れてください。';
 
 // ログインに成功した ID とパスワードを、ブラウザのパスワード マネージャーに保存してもらう（Chrome・Edge）。
 // 次からは LMS の ID が候補の先頭に来るので、以前のメールアドレスが自動で入りにくくなる。
@@ -55,7 +56,8 @@ export default function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   // LMS のサイトの入力欄を出しているか（「変更」を押したときだけ）
   const [editSite, setEditSite] = useState(false);
-  const navigate = useNavigate();
+  const navigate = useLocaleNavigate();
+  const t = useT();
 
   // すでにログインしていれば、ログイン画面は飛ばしてマイページへ（入れ直しのときは飛ばさない）
   useEffect(() => {
@@ -67,7 +69,7 @@ export default function LoginForm() {
     e.preventDefault();
     // 念のため送る前にも確かめる（以前のパスワードを LMS に送らない）
     if (looksLikeEmail(username)) {
-      setUsername(''); setPassword(''); setNotice(OLD_EMAIL_NOTICE);
+      setUsername(''); setPassword(''); setNotice(t.login.oldEmail);
       return;
     }
     setLoading(true);
@@ -80,7 +82,7 @@ export default function LoginForm() {
       });
       const data = (await res.json().catch(() => ({}))) as LoginResponse;
       if (!res.ok || !data.session || !data.lms) {
-        setError(data.error ?? "ログインに失敗しました");
+        setError(data.error ?? t.login.failed);
         return;
       }
 
@@ -93,10 +95,10 @@ export default function LoginForm() {
 
       rememberCredential(username.trim(), password, data.lms.username);
       setPassword("");
-      toast.success("ログインしました");
+      toast.success(t.login.success);
       navigate("/mypage", { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "ログインに失敗しました");
+      setError(err instanceof Error ? err.message : t.login.failed);
     } finally {
       setLoading(false);
     }
@@ -107,9 +109,12 @@ export default function LoginForm() {
       <Suspense fallback={null}>
         <ParticlesBackground />
       </Suspense>
-      {/* 上の帯は置かず、テーマの切り替えだけを右上に浮かせる */}
-      <div className="absolute top-3 right-3 z-20 rounded-full login-card border border-line">
-        <ThemeToggleButton />
+      {/* 上の帯は置かず、言語とテーマの切り替えだけを右上に浮かせる */}
+      <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+        <LangSwitch className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full login-card border border-line text-sm font-semibold text-fg hover:bg-surface-3 transition-colors" />
+        <div className="rounded-full login-card border border-line">
+          <ThemeToggleButton />
+        </div>
       </div>
 
       {/* X のログインと同じ形: 上の中央にロゴ、左寄せの大きな見出し、枠の中にラベルがある入力欄、丸いボタン */}
@@ -117,17 +122,15 @@ export default function LoginForm() {
         <div className="flex justify-center mb-6">
           <img src="/favicon.svg" alt="FMS" className="w-11 h-11" />
         </div>
-        <h1 className="text-[28px] sm:text-[31px] font-extrabold leading-tight text-fg">FMS にログイン</h1>
+        <h1 className="text-[28px] sm:text-[31px] font-extrabold leading-tight text-fg [word-break:auto-phrase]">{t.login.title}</h1>
         <p className="mt-2 mb-7 text-[15px] text-fg-muted">
-          {relogin
-            ? 'LMS のログインの有効期限が切れました。もう一度パスワードを入れてください。'
-            : 'LMS の ID とパスワードを使います'}
+          {relogin ? t.login.reloginLead : t.login.lead}
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <FloatingField
             id="lms-id"
-            label="LMS の ID"
+            label={t.login.id}
             name="username"
             autoComplete="username"
             value={username}
@@ -138,7 +141,7 @@ export default function LoginForm() {
                 // ブラウザが入れたパスワードは、触るまで React に伝わらないことがあるので、欄の値も直接消す
                 const pw = e.target.form?.elements.namedItem('password');
                 if (pw instanceof HTMLInputElement) pw.value = '';
-                setUsername(''); setPassword(''); setNotice(OLD_EMAIL_NOTICE);
+                setUsername(''); setPassword(''); setNotice(t.login.oldEmail);
                 return;
               }
               setUsername(v);
@@ -148,7 +151,7 @@ export default function LoginForm() {
 
           <FloatingField
             id="lms-password"
-            label="パスワード"
+            label={t.login.password}
             name="password"
             type={showPassword ? 'text' : 'password'}
             autoComplete="current-password"
@@ -158,7 +161,7 @@ export default function LoginForm() {
               <button
                 type="button"
                 onClick={() => setShowPassword(v => !v)}
-                aria-label={showPassword ? 'パスワードを隠す' : 'パスワードを表示'}
+                aria-label={showPassword ? t.login.hidePassword : t.login.showPassword}
                 aria-pressed={showPassword}
                 className="w-9 h-9 rounded-full flex items-center justify-center text-fg-muted hover:bg-surface-3 transition-colors"
               >
@@ -171,15 +174,15 @@ export default function LoginForm() {
           {editSite ? (
             <FloatingField
               id="lms-site"
-              label="LMS のサイト"
+              label={t.login.site}
               inputMode="url"
               value={site}
               onChange={(e) => setSite(e.target.value)}
             />
           ) : (
             <p className="text-sm text-fg-muted">
-              接続先: <span className="text-fg">{site}</span>
-              <button type="button" onClick={() => setEditSite(true)} className="ml-2 text-link hover:underline">変更</button>
+              {t.login.server} <span className="text-fg">{site}</span>
+              <button type="button" onClick={() => setEditSite(true)} className="ml-1 inline-flex items-center min-h-6 px-1 text-link hover:underline">{t.login.change}</button>
             </p>
           )}
 
@@ -191,12 +194,12 @@ export default function LoginForm() {
             disabled={loading}
             className="w-full h-[52px] mt-2 rounded-full bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <span className="font-bold text-[17px]">{loading ? 'ログイン中...' : 'ログイン'}</span>
+            <span className="font-bold text-[17px]">{loading ? t.login.submitting : t.login.submit}</span>
           </button>
         </form>
 
         <p className="mt-6 text-[13px] text-fg-subtle text-center">
-          パスワードは FMS に保存されません。
+          {t.login.notStored}
         </p>
       </div>
     </div>

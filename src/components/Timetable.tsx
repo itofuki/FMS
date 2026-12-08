@@ -10,6 +10,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Link, useSearchParams } from 'react-router-dom';
+import LocaleLink from './LocaleLink';
 import { FiArrowRight, FiExternalLink, FiClock, FiCoffee, FiCheckCircle, FiAlertTriangle, FiMapPin, FiUser, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import { DailyQuestionCard } from './DailyQuestion';
 import ChapterFrame, { CENTER_PANEL, LIST_GROUP, LIST_GROUP_HEADING, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
@@ -606,7 +607,7 @@ function LmsIssueNotice({ issue }: { issue: LmsIssue }) {
           : 'LMS に接続できず、出席率とコースを更新できませんでした。'}
       </p>
       {issue === 'expired'
-        ? <Link to="/login?relogin=1" className="font-bold text-link hover:underline whitespace-nowrap">再ログイン</Link>
+        ? <LocaleLink to="/login?relogin=1" className="font-bold text-link hover:underline whitespace-nowrap">再ログイン</LocaleLink>
         : <span className="text-fg-muted whitespace-nowrap">次に開いたときにもう一度試します</span>}
     </div>
   );
