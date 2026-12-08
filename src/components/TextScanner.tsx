@@ -13,6 +13,8 @@ import { FiCamera, FiCheckCircle, FiExternalLink, FiRotateCcw, FiType, FiX } fro
 import { BsQrCodeScan } from 'react-icons/bs';
 import { LMS_BASE } from '../lib/lms';
 import { parseAttendanceQr, type AttendanceQr } from '../lib/attendanceMark';
+import { useCameraZoom, visibleRegion } from '../hooks/useCameraZoom';
+import ZoomButtons from './ZoomButtons';
 import { pickCandidates, prepareImage, recognizeText } from '../lib/passwordOcr';
 
 type Phase =
@@ -44,6 +46,9 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
   const [error, setError] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'camera' });
   const [manual, setManual] = useState('');
+  // ズーム（1× / 2× / 3×）
+  const zoom = useCameraZoom();
+  const { attach, digitalRef } = zoom;
 
   /** カメラを起動する。isCancelled が true になった起動（画面を閉じた・やり直した）は、途中でも止めてエラーにしない */
   const startCamera = useCallback(async (isCancelled: () => boolean) => {
@@ -61,6 +66,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
         return;
       }
       streamRef.current = stream;
+      attach(stream);
       const video = videoRef.current;
       if (!video) return;
       video.srcObject = stream;
@@ -73,7 +79,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
         ? 'カメラの使用が許可されていません。ブラウザ（または端末）の設定で、このサイトのカメラを許可してください。'
         : 'カメラを起動できませんでした。');
     }
-  }, []);
+  }, [attach]);
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
@@ -96,16 +102,26 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
       if (video && video.readyState >= 2 && video.videoWidth && frame++ % 3 === 0) {
         try {
           let text: string | null = null;
-          if (detector) {
+          // 映像を拡大しているときは、見えている範囲だけを読む（拡大した分、小さな QR も読める）
+          const digital = digitalRef.current;
+          if (detector && digital === 1) {
             text = (await detector.detect(video))[0]?.rawValue ?? null;
           } else {
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
+            const r = digital === 1 ? { x: 0, y: 0, w: 1, h: 1 } : visibleRegion(video, digital);
+            const sx = r.x * video.videoWidth, sy = r.y * video.videoHeight;
+            const sw = r.w * video.videoWidth, sh = r.h * video.videoHeight;
+            // 拡大した範囲は元の大きさまで引き伸ばす（QR の点が小さすぎて読めないのを防ぐ）
+            canvas.width = Math.round(sw * digital);
+            canvas.height = Math.round(sh * digital);
             const ctx = canvas.getContext('2d', { willReadFrequently: true });
             if (ctx) {
-              ctx.drawImage(video, 0, 0);
-              const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-              text = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
+              ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+              if (detector) {
+                text = (await detector.detect(canvas))[0]?.rawValue ?? null;
+              } else {
+                const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                text = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
+              }
             }
           }
           if (text && !stopped) {
@@ -126,7 +142,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
       cancelAnimationFrame(raf);
       stopCamera();
     };
-  }, [phase.kind, startCamera]);
+  }, [phase.kind, startCamera, digitalRef]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -137,11 +153,8 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
   const shoot = async () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth) return;
-    // 画面に映っている範囲だけを読む（映像は枠いっぱいに拡大して端を切っている＝object-cover ので、見えている範囲を元の映像の位置に直す）
-    const vw = video.videoWidth, vh = video.videoHeight;
-    const scale = Math.max(video.clientWidth / vw, video.clientHeight / vh);
-    const visW = video.clientWidth / scale, visH = video.clientHeight / scale;
-    const crop = { x: (vw - visW) / 2 / vw, y: (vh - visH) / 2 / vh, w: visW / vw, h: visH / vh };
+    // 画面に見えている範囲だけを読む（端が切れている分と、ズームで拡大した分を除く）
+    const crop = visibleRegion(video, digitalRef.current);
     const canvas = prepareImage(video, crop);
     const image = canvas.toDataURL('image/png');
     stopCamera();
@@ -176,8 +189,9 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
         ) : phase.kind === 'camera' ? (
           <>
             {/* 枠は付けない（映っている範囲をそのまま読む） */}
-            <div className="relative bg-black aspect-[4/3]">
-              <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+            <div className="relative bg-black aspect-[4/3] overflow-hidden">
+              <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" style={zoom.digital > 1 ? { transform: `scale(${zoom.digital})` } : undefined} />
+              <ZoomButtons levels={zoom.levels} zoom={zoom.zoom} onChange={zoom.setZoom} />
             </div>
             <div className="px-4 pt-3 pb-4 space-y-3">
               {/* 読み方は 2 通り */}
