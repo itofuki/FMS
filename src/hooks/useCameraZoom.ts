@@ -1,15 +1,20 @@
 /* src/hooks/useCameraZoom.ts
- * 出席のカメラのズーム（1× / 2× / 3×）。切り替えのボタンは components/ZoomButtons.tsx。
+ * 出席のカメラのズーム。2 本指のピンチ（パソコンはトラックパッドのピンチ）で拡大・縮小する（倍率の表示やボタンは出さない）。
  *   - 端末のカメラがズームに対応していれば（Android の Chrome など）、カメラのズームを使う（画質がよい）
  *   - 対応していなければ（iPhone の Safari など）、映像を拡大して見せる（digital）。読み取るときは、見えている範囲だけを読む
  * どちらでも、画面に見えている範囲と、読む範囲がそろう（visibleRegion）。
+ * ライト（torch）も、端末のカメラが対応していれば点けられる（Android の Chrome など。iPhone の Safari は対応していない）。
  */
 import { useCallback, useRef, useState } from 'react';
 
-const LEVELS = [1, 2, 3];
+/** 映像を拡大するときの上限（これより大きくすると、粗くて読めない） */
+const DIGITAL_MAX = 5;
+/** カメラのズームを使うときの上限 */
+const HW_MAX = 10;
 
 /** カメラのズームの範囲（TypeScript の型にはまだない） */
 type ZoomCaps = { min: number; max: number };
+export type ZoomRange = { min: number; max: number };
 
 /** 映像のうち、画面に見えている範囲（元の映像に対する割合）。object-cover で端が切れている分と、拡大した分を除く */
 export function visibleRegion(video: HTMLVideoElement, digital: number) {
@@ -20,8 +25,14 @@ export function visibleRegion(video: HTMLVideoElement, digital: number) {
   return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
 }
 
-const applyZoom = (track: MediaStreamTrack, z: number) =>
-  track.applyConstraints({ advanced: [{ zoom: z } as MediaTrackConstraintSet] }).catch(() => { /* 合わせられなくても映像は出る */ });
+/** 倍率を範囲に収め、0.01 刻みにする */
+export const clampZoom = (z: number, r: ZoomRange) => Math.round(Math.min(r.max, Math.max(r.min, z)) * 100) / 100;
+
+/** ピンチの倍率: 指を置いたときの倍率 × 指の間隔の伸び */
+export const pinchZoom = (startZoom: number, startDist: number, dist: number, r: ZoomRange) =>
+  clampZoom(startZoom * (dist / Math.max(1, startDist)), r);
+
+const distance = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 
 export function useCameraZoom() {
   const trackRef = useRef<MediaStreamTrack | null>(null);
@@ -30,29 +41,112 @@ export function useCameraZoom() {
   const [hw, setHw] = useState(false);
   const hwRef = useRef(false);
   const [zoom, setZoomState] = useState(1);
-  const [levels, setLevels] = useState<number[]>(LEVELS);
+  const rangeRef = useRef<ZoomRange>({ min: 1, max: DIGITAL_MAX });
   /** 映像を拡大している倍率（カメラのズームを使っているときは 1）。読み取りの繰り返しの中から見る */
   const digitalRef = useRef(1);
+  // カメラのズームは、前の切り替えが終わってから次を入れる（ピンチで続けて変えても詰まらないように）
+  const applying = useRef(false);
+  const pending = useRef<number | null>(null);
+  // ライト
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torch, setTorch] = useState(false);
+  const torchRef = useRef(false);
+
+  const applyHw = useCallback((z: number) => {
+    const track = trackRef.current;
+    if (!track) return;
+    if (applying.current) { pending.current = z; return; }
+    applying.current = true;
+    track.applyConstraints({ advanced: [{ zoom: z } as MediaTrackConstraintSet] })
+      .catch(() => { /* 合わせられなくても映像は出る */ })
+      .finally(() => {
+        applying.current = false;
+        const next = pending.current;
+        pending.current = null;
+        if (next !== null && next !== z) applyHw(next);
+      });
+  }, []);
 
   /** カメラを起動したら呼ぶ。ズームに対応していればカメラのズームを使い、いまの倍率に合わせる */
   const attach = useCallback((stream: MediaStream) => {
     const track = stream.getVideoTracks()[0] ?? null;
     trackRef.current = track;
-    const caps = (track?.getCapabilities?.() as { zoom?: ZoomCaps } | undefined)?.zoom;
+    const allCaps = track?.getCapabilities?.() as { zoom?: ZoomCaps; torch?: boolean } | undefined;
+    const caps = allCaps?.zoom;
+    setTorchSupported(allCaps?.torch === true);
+    // 撮り直しなどでカメラを起動し直したときも、点けていたライトは点けたままにする
+    if (allCaps?.torch === true && torchRef.current) {
+      track!.applyConstraints({ advanced: [{ torch: true } as MediaTrackConstraintSet] }).catch(() => {});
+    }
     const useHw = !!caps && caps.max >= 2;
     hwRef.current = useHw;
     setHw(useHw);
-    setLevels(useHw ? LEVELS.filter((z) => z >= caps.min && z <= caps.max) : LEVELS);
-    digitalRef.current = useHw ? 1 : zoomRef.current;
-    if (useHw && track && zoomRef.current !== 1) applyZoom(track, zoomRef.current);
-  }, []);
+    rangeRef.current = useHw ? { min: Math.max(1, caps.min), max: Math.min(HW_MAX, caps.max) } : { min: 1, max: DIGITAL_MAX };
+    const z = clampZoom(zoomRef.current, rangeRef.current);
+    zoomRef.current = z;
+    setZoomState(z);
+    digitalRef.current = useHw ? 1 : z;
+    if (useHw && z !== 1) applyHw(z);
+  }, [applyHw]);
 
-  const setZoom = useCallback((z: number) => {
+  const setZoom = useCallback((value: number) => {
+    const z = clampZoom(value, rangeRef.current);
+    if (z === zoomRef.current) return;
     zoomRef.current = z;
     setZoomState(z);
     digitalRef.current = hwRef.current ? 1 : z;
-    if (hwRef.current && trackRef.current) applyZoom(trackRef.current, z);
+    if (hwRef.current) applyHw(z);
+  }, [applyHw]);
+
+  /**
+   * ピンチを受け付ける要素に付ける ref。2 本指の間隔に合わせて倍率を変える。
+   * パソコンのトラックパッドのピンチ（ctrl を押したホイール）でも変える。ページ全体は拡大しない
+   */
+  const pinchRef = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    let start: { zoom: number; dist: number } | null = null;
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) start = { zoom: zoomRef.current, dist: distance(e.touches) };
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || !start) return;
+      e.preventDefault();
+      setZoom(pinchZoom(start.zoom, start.dist, distance(e.touches), rangeRef.current));
+    };
+    const onTouchEnd = (e: TouchEvent) => { if (e.touches.length < 2) start = null; };
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      setZoom(zoomRef.current * Math.exp(-e.deltaY / 100));
+    };
+    // iPhone の Safari が、ページ全体を拡大しようとするのを止める
+    const onGesture = (e: Event) => e.preventDefault();
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('gesturestart', onGesture);
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('gesturestart', onGesture);
+    };
+  }, [setZoom]);
+
+  /** ライトを点ける・消す */
+  const toggleTorch = useCallback(() => {
+    const on = !torchRef.current;
+    torchRef.current = on;
+    setTorch(on);
+    trackRef.current?.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] }).catch(() => {
+      torchRef.current = false;
+      setTorch(false);
+    });
   }, []);
 
-  return { zoom, levels, setZoom, attach, digital: hw ? 1 : zoom, digitalRef };
+  return { zoom, setZoom, attach, pinchRef, digital: hw ? 1 : zoom, digitalRef, torchSupported, torch, toggleTorch };
 }

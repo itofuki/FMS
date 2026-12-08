@@ -9,15 +9,14 @@
  * このファイルは React.lazy で読み込むので、jsQR は QR を開いたときだけダウンロードされる。
  */
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import jsQR from 'jsqr';
-import { FiX, FiExternalLink } from 'react-icons/fi';
+import { FiExternalLink } from 'react-icons/fi';
 import { LMS_BASE, getLmsSession } from '../lib/lms';
 import { findOpenSessions, parseAttendanceQr, type AttendanceQr } from '../lib/attendanceMark';
 import { AttendForm } from './AttendDialog';
 import type { AttendTarget } from '../hooks/useOpenAttendance';
 import { useCameraZoom, visibleRegion } from '../hooks/useCameraZoom';
-import ZoomButtons from './ZoomButtons';
+import CameraScreen from './CameraScreen';
 
 /** targets: 出欠の QR の回を探す授業（今日の授業のうち、出欠ページのあるもの） */
 type Props = { onClose: () => void; targets?: AttendTarget[] };
@@ -49,7 +48,6 @@ type DetectorCtor = new (opts: { formats: string[] }) => Detector;
 
 export default function QrScanner({ onClose, targets = [] }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const qr = result ? parseAttendanceQr(result) : null;
@@ -85,6 +83,7 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
     let stopped = false;
     const Ctor = (window as unknown as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
     const detector = Ctor ? new Ctor({ formats: ['qr_code'] }) : null;
+    const canvas = document.createElement('canvas');
 
     const found = (text: string) => {
       stopped = true;
@@ -95,8 +94,7 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
     const tick = async () => {
       if (stopped) return;
       const video = videoRef.current;
-      const canvas = canvasRef.current;
-      if (video && canvas && video.readyState >= 2 && video.videoWidth) {
+      if (video && video.readyState >= 2 && video.videoWidth) {
         try {
           // 映像を拡大しているときは、見えている範囲だけを、元の大きさまで引き伸ばして読む
           const digital = digitalRef.current;
@@ -171,71 +169,60 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
 
   // 時間割の右の列の中ではなく body の直下に出す（外側の要素の重なり順・transform に縛られて、
   // 授業カードの後ろに回ってしまうのを防ぐ）
-  return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="QR コードを読み取る" className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-xl bg-surface overflow-hidden shadow-xl">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-line">
-          <p className="text-[15px] font-bold text-fg">QR コードを読み取る</p>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="閉じる" className="p-1.5 -mr-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3">
-            <FiX size={20} />
-          </button>
-        </div>
-
-        {error ? (
-          <p className="px-4 py-8 text-sm text-warn text-center">{error}</p>
-        ) : qr && token && match === 'finding' ? (
-          <p className="px-4 py-8 text-sm text-fg-muted text-center">出欠の QR コードを読み取りました。授業を探しています...</p>
-        ) : qr && token && match && match !== 'finding' ? (
-          // 見つかった授業の出席の画面（パスワードは入れてある。「出席」を押すと送る）
-          <div className="px-4 py-5 space-y-3">
-            <div>
-              <p className="text-[15px] font-bold text-fg">{match.name}</p>
-              {match.subtitle && <p className="text-xs text-fg-muted">{match.subtitle}</p>}
-            </div>
-            <AttendForm target={match} qr={qr} />
-          </div>
-        ) : qr && token ? (
-          <div className="px-4 py-5 space-y-3">
-            <p className="text-sm font-semibold text-fg">この QR コードの回を受け付けている授業が、今日の時間割に見つかりませんでした。</p>
-            <a href={result!} target="_blank" rel="noopener noreferrer" onClick={onClose} className="flex items-center justify-center gap-1.5 h-11 rounded-md border border-line-strong text-fg hover:bg-surface-3 transition-colors">
-              <span className="text-sm font-bold">LMS で開く</span>
-              <FiExternalLink size={14} aria-hidden="true" />
-            </a>
-          </div>
-        ) : result && isLmsUrl(result) ? (
-          <div className="px-4 py-5 space-y-3">
-            <p className="text-sm font-semibold text-fg">LMS のページを読み取りました。</p>
-            <a
-              href={result}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={onClose}
-              className="flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors"
-            >
-              <span className="text-sm font-bold">開く</span>
-              <FiExternalLink size={14} aria-hidden="true" />
-            </a>
-            <p className="text-xs text-fg-subtle break-all">{result}</p>
-          </div>
-        ) : result ? (
-          <div className="px-4 py-5 space-y-2">
-            <p className="text-sm font-semibold text-fg">LMS の URL ではないため、開きませんでした。</p>
-            <p className="text-xs text-fg-muted break-all bg-surface-2 rounded-md px-3 py-2">{result}</p>
-          </div>
-        ) : (
-          <div className="relative bg-black aspect-square overflow-hidden">
-            <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" style={zoom.digital > 1 ? { transform: `scale(${zoom.digital})` } : undefined} />
-            <ZoomButtons levels={zoom.levels} zoom={zoom.zoom} onChange={zoom.setZoom} />
-            {/* 読み取り枠の目安 */}
-            <div className="absolute inset-[18%] border-2 border-white/80 rounded-lg pointer-events-none" aria-hidden="true" />
-          </div>
-        )}
-        <canvas ref={canvasRef} className="hidden" />
-        <p className="px-4 py-3 text-xs text-fg-muted">
-          出欠の QR コードを枠に合わせてください。読み取ると、LMS を開かずに出席を送れます。
-        </p>
+  // 読み取ったあと・エラーのときに、下から出る面の中身（なければカメラを出す）
+  const sheet = error ? (
+    <p className="px-4 py-8 text-sm text-warn text-center">{error}</p>
+  ) : qr && token && match === 'finding' ? (
+    <p className="px-4 py-8 text-sm text-fg-muted text-center">出欠の QR コードを読み取りました。授業を探しています...</p>
+  ) : qr && token && match && match !== 'finding' ? (
+    // 見つかった授業の出席の画面（パスワードは入れてある。「出席」を押すと送る）
+    <div className="px-4 py-5 space-y-3">
+      <div>
+        <p className="text-[15px] font-bold text-fg">{match.name}</p>
+        {match.subtitle && <p className="text-xs text-fg-muted">{match.subtitle}</p>}
       </div>
-    </div>,
-    document.body,
+      <AttendForm target={match} qr={qr} />
+    </div>
+  ) : qr && token ? (
+    <div className="px-4 py-5 space-y-3">
+      <p className="text-sm font-semibold text-fg">この QR コードの回を受け付けている授業が、今日の時間割に見つかりませんでした。</p>
+      <a href={result!} target="_blank" rel="noopener noreferrer" onClick={onClose} className="flex items-center justify-center gap-1.5 h-11 rounded-md border border-line-strong text-fg hover:bg-surface-3 transition-colors">
+        <span className="text-sm font-bold">LMS で開く</span>
+        <FiExternalLink size={14} aria-hidden="true" />
+      </a>
+    </div>
+  ) : result && isLmsUrl(result) ? (
+    <div className="px-4 py-5 space-y-3">
+      <p className="text-sm font-semibold text-fg">LMS のページを読み取りました。</p>
+      <a
+        href={result}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={onClose}
+        className="flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors"
+      >
+        <span className="text-sm font-bold">開く</span>
+        <FiExternalLink size={14} aria-hidden="true" />
+      </a>
+      <p className="text-xs text-fg-subtle break-all">{result}</p>
+    </div>
+  ) : result ? (
+    <div className="px-4 py-5 space-y-2">
+      <p className="text-sm font-semibold text-fg">LMS の URL ではないため、開きませんでした。</p>
+      <p className="text-xs text-fg-muted break-all bg-surface-2 rounded-md px-3 py-2">{result}</p>
+    </div>
+  ) : null;
+
+  return (
+    <CameraScreen
+      title="コードリーダー"
+      onClose={onClose}
+      closeRef={closeRef}
+      videoRef={videoRef}
+      zoom={zoom}
+      frame
+      hint={<>出欠の QR コードを枠の中に合わせてください。<br />読み取ると、LMS を開かずに出席を送れます。</>}
+      sheet={sheet}
+    />
   );
 }
