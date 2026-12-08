@@ -2,7 +2,7 @@
  * 出席用のカメラ（QR コードと黒板のパスワードを 1 つの画面で読む）。
  *   - QR コード : 映すだけで自動で読む。出欠の QR なら「この授業の出席を送信」を出す（LMS を開かずに、FMS から送る）。
  *                 ほかの LMS のページなら「開く」を出す（ほかのサイトは開かない）
- *   - パスワード : 四角の中に映して「撮影」すると、四角の中を文字認識（OCR）で読み、候補を出す。候補を押すとパスワードの欄に入る
+ *   - パスワード : 四角の内側の横長の枠に映して「撮影」すると、枠の中を文字認識（OCR）で読み、候補を出す。候補を押すとパスワードの欄に入る
  *                  （送信はしない。本人が確かめて「出席」を押す）
  * どちらも端末の中だけで読む（写真はどこにも送らない）。React.lazy で読み込み、Tesseract.js は撮ったときに初めて読み込む。
  */
@@ -40,7 +40,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  // 映すところの四角（パスワードは、この中だけを読む）
+  // 文字を合わせる横長の枠（パスワードは、この中だけを読む）
   const frameRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'camera' });
@@ -132,7 +132,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
   const shoot = async () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth) return;
-    // 四角の中だけを読む（四角が見つからなければ、画面に見えている範囲。どちらもズームで拡大した分は除く）
+    // 横長の枠の中だけを読む（枠が見つからなければ、画面に見えている範囲。どちらもズームで拡大した分は除く）
     const frame = frameRef.current?.getBoundingClientRect();
     const crop = frame
       ? rectToRegion({ width: video.videoWidth, height: video.videoHeight }, video.getBoundingClientRect(), frame)
@@ -212,7 +212,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
               </div>
             </div>
           ) : (
-            <p className="text-sm text-fg-muted">文字を読み取れませんでした。パスワードを四角の中に大きく映して、撮り直してください。</p>
+            <p className="text-sm text-fg-muted">文字を読み取れませんでした。パスワードを横長の枠の中に大きく映して、撮り直してください。</p>
           )}
           {/* 読み違えたときは、ここで直してから入れる */}
           <form onSubmit={(e) => { e.preventDefault(); pick(manual); }} className="flex gap-2">
@@ -241,14 +241,15 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
       videoRef={videoRef}
       zoom={zoom}
       frame
-      frameRef={frameRef}
+      band
+      bandRef={frameRef}
       hint={
-        // 読み方は 2 通り（パスワードは四角の中を読む。QR は画面のどこに映っても読む）
+        // 読み方は 2 通り（パスワードは横長の枠の中を読む。QR は画面のどこに映っても読む）
         <dl className="grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1.5 [word-break:auto-phrase]">
           <dt className="inline-flex items-center gap-1.5 font-bold"><BsQrCodeScan size={14} aria-hidden="true" />QR コード</dt>
           <dd className="text-white/85">映すだけで読み取ります</dd>
           <dt className="inline-flex items-center gap-1.5 font-bold"><FiType size={14} aria-hidden="true" />パスワード</dt>
-          <dd className="text-white/85">四角の中に映して撮影します</dd>
+          <dd className="text-white/85">横長の枠に映して撮影します</dd>
         </dl>
       }
       actions={
