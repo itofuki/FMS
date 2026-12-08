@@ -6,7 +6,7 @@ export const LMS_BASE = "https://lms-tokyo.iput.ac.jp";
 // 時限ごとの開始・終了時刻（JST）。サーバー側（通知・カレンダー購読）はここだけを見る。
 // 画面側の src/lib/schedule.ts の PERIODS と同じであること（src/lib/periods.test.ts で確かめている）
 export const PERIOD_TIMES: { period: number; start: [number, number]; end: [number, number] }[] = [
-  { period: 1, start: [9, 15], end: [10, 55] },
+  { period: 1, start: [9, 15], end: [10, 45] },
   { period: 2, start: [10, 55], end: [12, 25] },
   { period: 3, start: [13, 20], end: [14, 50] },
   { period: 4, start: [15, 0], end: [16, 30] },

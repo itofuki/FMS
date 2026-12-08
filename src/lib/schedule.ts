@@ -7,7 +7,7 @@
 export type PeriodTime = { period: number; start: { h: number; m: number }; end: { h: number; m: number } };
 
 export const PERIODS: PeriodTime[] = [
-  { period: 1, start: { h: 9, m: 15 }, end: { h: 10, m: 55 } },
+  { period: 1, start: { h: 9, m: 15 }, end: { h: 10, m: 45 } },
   { period: 2, start: { h: 10, m: 55 }, end: { h: 12, m: 25 } },
   { period: 3, start: { h: 13, m: 20 }, end: { h: 14, m: 50 } },
   { period: 4, start: { h: 15, m: 0 }, end: { h: 16, m: 30 } },
