@@ -135,6 +135,24 @@ export async function submitAttendance(
   return { ...result, diag };
 }
 
+/** 出欠の QR コードの中身（回の番号と、その回の出席パスワード） */
+export type AttendanceQr = { sessid: number; password: string };
+
+/**
+ * 出欠の QR コードの URL（https://<LMS>/mod/attendance/attendance.php?qrpass=<パスワード>&sessid=<回>）を読む。
+ * qrpass はその回の出席パスワードと同じなので、LMS の画面を開かずに、パスワードでの出席と同じ流れで送れる。
+ * LMS の出欠の QR でなければ null
+ */
+export function parseAttendanceQr(text: string): AttendanceQr | null {
+  let u: URL;
+  try { u = new URL(text.trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || u.host !== new URL(LMS_BASE).host || u.pathname !== '/mod/attendance/attendance.php') return null;
+  const sessid = u.searchParams.get('sessid') ?? '';
+  const password = (u.searchParams.get('qrpass') ?? '').trim();
+  if (!/^\d+$/.test(sessid) || !password) return null;
+  return { sessid: Number(sessid), password };
+}
+
 /** 出席ページの URL（…/mod/attendance/view.php?id=123）から cmid を取り出す */
 export function cmidFromUrl(url: string | null | undefined): number | null {
   const m = url?.match(/\/mod\/attendance\/view\.php\?(?:.*&)?id=(\d+)/);

@@ -715,7 +715,8 @@ function NextClassCard({ subjects, now, attendance, onShowToday, holiday }: { su
       {/* 読み取りの画面（通知から来たときは、授業の表示に関係なく開く） */}
       {scanning && (
         <Suspense fallback={null}>
-          <QrScanner onClose={closeScanner} />
+          {/* 出欠の QR は、今日の授業（出欠ページのあるもの）の中からその回を探して、FMS から出席を送る */}
+          <QrScanner onClose={closeScanner} targets={subjects.filter((x) => x.attendanceId && x.status !== 'cancel').map(attendTargetOf)} />
         </Suspense>
       )}
     </div>
