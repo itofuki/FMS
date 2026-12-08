@@ -2,20 +2,18 @@
  * 出席用のカメラ（QR コードと黒板のパスワードを 1 つの画面で読む）。
  *   - QR コード : 映すだけで自動で読む。出欠の QR なら「この授業の出席を送信」を出す（LMS を開かずに、FMS から送る）。
  *                 ほかの LMS のページなら「開く」を出す（ほかのサイトは開かない）
- *   - パスワード : 白い枠に合わせて「撮影」すると、文字認識（OCR）で候補を出す。候補を押すとパスワードの欄に入る
+ *   - パスワード : 大きく映して「撮影」すると、画面に映っている範囲を文字認識（OCR）で読み、候補を出す。候補を押すとパスワードの欄に入る
  *                  （送信はしない。本人が確かめて「出席」を押す）
  * どちらも端末の中だけで読む（写真はどこにも送らない）。React.lazy で読み込み、Tesseract.js は撮ったときに初めて読み込む。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import jsQR from 'jsqr';
-import { FiCamera, FiCheckCircle, FiExternalLink, FiRotateCcw, FiX } from 'react-icons/fi';
+import { FiCamera, FiCheckCircle, FiExternalLink, FiRotateCcw, FiType, FiX } from 'react-icons/fi';
+import { BsQrCodeScan } from 'react-icons/bs';
 import { LMS_BASE } from '../lib/lms';
 import { parseAttendanceQr, type AttendanceQr } from '../lib/attendanceMark';
 import { pickCandidates, prepareImage, recognizeText } from '../lib/passwordOcr';
-
-/** 読み取りの枠（映像に対する割合）。横長の 1〜2 行分 */
-const CROP = { x: 0.08, y: 0.36, w: 0.84, h: 0.28 };
 
 type Phase =
   | { kind: 'camera' }
@@ -139,12 +137,11 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
   const shoot = async () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth) return;
-    // 画面の映像は枠いっぱいに拡大して端を切っている（object-cover）ので、画面の白い枠を元の映像の位置に直す
+    // 画面に映っている範囲だけを読む（映像は枠いっぱいに拡大して端を切っている＝object-cover ので、見えている範囲を元の映像の位置に直す）
     const vw = video.videoWidth, vh = video.videoHeight;
     const scale = Math.max(video.clientWidth / vw, video.clientHeight / vh);
     const visW = video.clientWidth / scale, visH = video.clientHeight / scale;
-    const offX = (vw - visW) / 2, offY = (vh - visH) / 2;
-    const crop = { x: (offX + CROP.x * visW) / vw, y: (offY + CROP.y * visH) / vh, w: (CROP.w * visW) / vw, h: (CROP.h * visH) / vh };
+    const crop = { x: (vw - visW) / 2 / vw, y: (vh - visH) / 2 / vh, w: visW / vw, h: visH / vh };
     const canvas = prepareImage(video, crop);
     const image = canvas.toDataURL('image/png');
     stopCamera();
@@ -178,18 +175,19 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
           <p className="px-4 py-8 text-sm text-warn text-center">{error}</p>
         ) : phase.kind === 'camera' ? (
           <>
+            {/* 枠は付けない（映っている範囲をそのまま読む） */}
             <div className="relative bg-black aspect-[4/3]">
               <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />
-              {/* 読み取りの枠（この中の文字だけを読む） */}
-              <div
-                className="absolute border-2 border-white/90 rounded-lg shadow-[0_0_0_9999px_rgba(0,0,0,0.35)] pointer-events-none"
-                style={{ left: `${CROP.x * 100}%`, top: `${CROP.y * 100}%`, width: `${CROP.w * 100}%`, height: `${CROP.h * 100}%` }}
-                aria-hidden="true"
-              />
             </div>
-            <div className="px-4 py-3 flex flex-col items-center gap-2">
-              <p className="text-xs text-fg-muted text-center">QR コードは映すだけで読み取ります。<br />黒板のパスワードは白い枠に合わせて撮影してください。</p>
-              <button type="button" onClick={shoot} className="inline-flex items-center gap-2 h-11 px-6 rounded-full bg-accent-solid hover:bg-accent-solid-hover text-on-accent font-bold transition-colors">
+            <div className="px-4 pt-3 pb-4 space-y-3">
+              {/* 読み方は 2 通り */}
+              <dl className="grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1.5 text-[13px] [word-break:auto-phrase]">
+                <dt className="inline-flex items-center gap-1.5 font-semibold text-fg"><BsQrCodeScan size={14} aria-hidden="true" />QR コード</dt>
+                <dd className="text-fg-muted">映すだけで読み取ります</dd>
+                <dt className="inline-flex items-center gap-1.5 font-semibold text-fg"><FiType size={14} aria-hidden="true" />パスワード</dt>
+                <dd className="text-fg-muted">大きく映して撮影します</dd>
+              </dl>
+              <button type="button" onClick={shoot} className="w-full inline-flex items-center justify-center gap-2 h-11 rounded-full bg-accent-solid hover:bg-accent-solid-hover text-on-accent font-bold transition-colors">
                 <FiCamera size={17} aria-hidden="true" />パスワードを撮影
               </button>
             </div>
@@ -247,7 +245,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
                     </div>
                   </div>
                 ) : (
-                  <p className="text-sm text-fg-muted">文字を読み取れませんでした。枠に合わせて、近づいて撮り直してください。</p>
+                  <p className="text-sm text-fg-muted">文字を読み取れませんでした。パスワードを画面に大きく映して、撮り直してください。</p>
                 )}
                 {/* 読み違えたときは、ここで直してから入れる */}
                 <form onSubmit={(e) => { e.preventDefault(); pick(manual); }} className="flex gap-2">

@@ -1,7 +1,7 @@
 /* src/lib/passwordOcr.ts
  * 黒板・スライドに書かれた出席のパスワードを、写真から文字認識（OCR）で読み取る。端末の中だけで動く（Tesseract.js）。
- *   - prepareImage    : 写真の枠の中を切り出し、白黒にしてコントラストを上げる。黒板（暗い地に明るい字）は反転して
- *                       「明るい地に暗い字」にそろえる（OCR はこの形がいちばん読める）
+ *   - prepareImage    : 写真の読む範囲を切り出し、字を黒・それ以外を白にする（binarize。明るさはその点のまわりと比べる）。
+ *                       黒板（暗い地に明るい字）も「白い地に黒い字」にそろえる（OCR はこの形がいちばん読める）
  *   - recognizeText   : 英数字だけに絞って読む。Tesseract.js は使うときに初めて読み込む（初回は認識用のデータも取りに行く）
  *   - pickCandidates  : 読めた語から、パスワードらしいもの（英数字 3〜16 文字）を、確からしい順に並べる
  * 読み取った文字は欄に入れるだけで、送信は本人が「出席」を押したときだけ。
@@ -10,7 +10,7 @@
 /** 認識の結果の 1 語（確からしさは 0〜100） */
 export type OcrWord = { text: string; confidence: number };
 
-/** 枠の中を切り出して、白黒・高コントラストにした canvas を返す */
+/** 読む範囲を切り出して、字を黒・それ以外を白にした canvas を返す */
 export function prepareImage(
   source: CanvasImageSource & { videoWidth?: number; videoHeight?: number; width?: number; height?: number },
   crop: { x: number; y: number; w: number; h: number },
@@ -19,8 +19,8 @@ export function prepareImage(
   const srcH = source.videoHeight || (source.height as number);
   const sx = Math.round(crop.x * srcW), sy = Math.round(crop.y * srcH);
   const sw = Math.round(crop.w * srcW), sh = Math.round(crop.h * srcH);
-  // 小さい字が読めるよう、横 1200px 前後まで拡大する（大きすぎる写真は縮める）
-  const scale = Math.min(3, Math.max(0.5, 1200 / sw));
+  // 小さい字が読めるよう、横 1200px までは拡大する。映っている範囲全体を読むので、1920px までは縮めない（字が小さくならないように）
+  const scale = Math.min(3, 2400 / sw);
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(sw * scale);
   canvas.height = Math.round(sh * scale);
@@ -29,36 +29,52 @@ export function prepareImage(
 
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const d = img.data;
-  const gray = new Uint8ClampedArray(d.length / 4);
-  let sum = 0;
-  for (let i = 0, j = 0; i < d.length; i += 4, j++) {
-    gray[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    sum += gray[j];
-  }
-  const mean = sum / gray.length;
-  // 暗い地（黒板）なら反転する
-  const invert = mean < 128;
-  // 明るさの 5%〜95% を 0〜255 に引き伸ばす
-  const hist = new Uint32Array(256);
-  for (const g of gray) hist[g]++;
-  const lo = percentile(hist, gray.length, 0.05), hi = percentile(hist, gray.length, 0.95);
-  const range = Math.max(1, hi - lo);
-  for (let i = 0, j = 0; i < d.length; i += 4, j++) {
-    let v = ((gray[j] - lo) / range) * 255;
-    if (invert) v = 255 - v;
-    d[i] = d[i + 1] = d[i + 2] = v;
-  }
+  const gray = new Float32Array(d.length / 4);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) gray[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  const ink = binarize(gray, canvas.width, canvas.height);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) d[i] = d[i + 1] = d[i + 2] = ink[j] ? 0 : 255;
   ctx.putImageData(img, 0, 0);
   return canvas;
 }
 
-function percentile(hist: Uint32Array, total: number, p: number): number {
-  let acc = 0;
-  for (let v = 0; v < 256; v++) {
-    acc += hist[v];
-    if (acc >= total * p) return v;
+/**
+ * 字（インク）の点を 1 にする。画面全体を読むので、明るさは画面全体ではなく、その点のまわりと比べて決める
+ * （窓・照明などの明るいところや、黒板の端の暗いところがあっても、字のまわりのコントラストで読める）。
+ *   - 地が暗い（黒板）なら、まわりより明るい点が字。地が明るい（白板・スライド）なら、まわりより暗い点が字
+ *   - まわりとの差が小さい点（地のむら・ノイズ）は字にしない
+ */
+export function binarize(gray: Float32Array, w: number, h: number): Uint8Array {
+  // 地の明るさ: 真ん中あたりの明るさの中央値（端に写り込んだものに左右されないように）
+  const sample: number[] = [];
+  for (let y = Math.floor(h * 0.25); y < h * 0.75; y += 4) {
+    for (let x = Math.floor(w * 0.1); x < w * 0.9; x += 4) sample.push(gray[y * w + x]);
   }
-  return 255;
+  sample.sort((a, b) => a - b);
+  const darkBoard = (sample[Math.floor(sample.length / 2)] ?? 255) < 128;
+  // まわりの平均（積分画像で求める）。窓は字の大きさより少し大きいくらい
+  const integral = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += gray[y * w + x];
+      integral[(y + 1) * (w + 1) + x + 1] = integral[y * (w + 1) + x + 1] + row;
+    }
+  }
+  const r = Math.max(8, Math.round(Math.min(w, h) / 16));
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      const sum = integral[y1 * (w + 1) + x1] - integral[y0 * (w + 1) + x1] - integral[y1 * (w + 1) + x0] + integral[y0 * (w + 1) + x0];
+      const mean = sum / ((x1 - x0) * (y1 - y0));
+      const g = gray[y * w + x];
+      // まわりとの差が、明るさの 15% か 12 段階のどちらか大きいほうを超えたら字
+      const margin = Math.max(12, mean * 0.15);
+      out[y * w + x] = darkBoard ? (g > mean + margin ? 1 : 0) : (g < mean - margin ? 1 : 0);
+    }
+  }
+  return out;
 }
 
 type TesseractWorker = Awaited<ReturnType<typeof import('tesseract.js').createWorker>>;
