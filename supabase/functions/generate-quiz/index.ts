@@ -9,7 +9,7 @@
  */
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { GoogleGenerativeAI, SchemaType, type GenerativeModel } from "npm:@google/generative-ai";
+import { GoogleGenerativeAI, SchemaType, type GenerativeModel, type Schema } from "npm:@google/generative-ai";
 import { buildQuizPrompt, normalizeQuizDrafts, QUIZ_MAX_COUNT, type QuizCount, type QuizKind } from "../_shared/quizDraft.ts";
 
 // 問題づくりは、課金していない（請求先のない）Google AI Studio のキーだけで動かす。
@@ -32,7 +32,8 @@ const MAX_IMAGES = 6;
 const MAX_IMAGE_CHARS = 6_000_000;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-const responseSchema = {
+// 型を付けておく（付けないと format: "enum" がただの string になり、SDK の Schema 型に合わない）
+const responseSchema: Schema = {
   type: SchemaType.OBJECT,
   properties: {
     questions: {
