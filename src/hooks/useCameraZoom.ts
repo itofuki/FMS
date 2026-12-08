@@ -25,6 +25,22 @@ export function visibleRegion(video: HTMLVideoElement, digital: number) {
   return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
 }
 
+type Box = { left: number; top: number; width: number; height: number };
+
+/**
+ * 画面の上の四角（目印など）が、元の映像のどこにあたるか（元の映像に対する割合。映像の外にはみ出す分は切る）。
+ * box は video の画面での位置（getBoundingClientRect。拡大の transform も入る）。映像は box いっぱいに object-cover で出ている
+ */
+export function rectToRegion(videoSize: { width: number; height: number }, box: Box, rect: Box) {
+  const s = Math.max(box.width / videoSize.width, box.height / videoSize.height);
+  const offX = (box.width - videoSize.width * s) / 2, offY = (box.height - videoSize.height * s) / 2;
+  const toX = (px: number) => Math.min(1, Math.max(0, (px - box.left - offX) / s / videoSize.width));
+  const toY = (py: number) => Math.min(1, Math.max(0, (py - box.top - offY) / s / videoSize.height));
+  const x0 = toX(rect.left), x1 = toX(rect.left + rect.width);
+  const y0 = toY(rect.top), y1 = toY(rect.top + rect.height);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 /** 倍率を範囲に収め、0.01 刻みにする */
 export const clampZoom = (z: number, r: ZoomRange) => Math.round(Math.min(r.max, Math.max(r.min, z)) * 100) / 100;
 

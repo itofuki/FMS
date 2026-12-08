@@ -23,7 +23,7 @@ const Corner = ({ pos }: { pos: string }) => (
 );
 
 export default function CameraScreen({
-  title, onClose, closeRef, videoRef, zoom, frame = false, hint, actions, sheet,
+  title, onClose, closeRef, videoRef, zoom, frame = false, frameRef, hint, actions, sheet,
 }: {
   title: string;
   onClose: () => void;
@@ -32,6 +32,8 @@ export default function CameraScreen({
   zoom: ReturnType<typeof useCameraZoom>;
   /** 読み取る場所の目印を出すか（QR 専用の画面） */
   frame?: boolean;
+  /** 目印の四角（中だけを読むときに、画面での位置を知るため） */
+  frameRef?: Ref<HTMLDivElement>;
   /** 説明（frame のときは目印の下、そうでなければ下のボタンの上） */
   hint: ReactNode;
   actions?: ReactNode;
@@ -59,7 +61,7 @@ export default function CameraScreen({
           {frame && (
             // 読み取る場所の目印。外側を少し暗くする（目印の中は暗くしない）
             <div className="absolute inset-x-0 flex justify-center pointer-events-none" style={{ top: `calc(${FRAME_CENTER} - ${FRAME} / 2)` }}>
-              <div className="relative aspect-square shadow-[0_0_0_200vmax_rgba(0,0,0,0.45)]" style={{ width: FRAME }}>
+              <div ref={frameRef} className="relative aspect-square shadow-[0_0_0_200vmax_rgba(0,0,0,0.45)]" style={{ width: FRAME }}>
                 <Corner pos="-top-1.5 -left-1.5 border-t-4 border-l-4" />
                 <Corner pos="-top-1.5 -right-1.5 border-t-4 border-r-4" />
                 <Corner pos="-bottom-1.5 -left-1.5 border-b-4 border-l-4" />
