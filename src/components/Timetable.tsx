@@ -19,7 +19,7 @@ import type { UnifiedAssignment as UnifiedAssignmentItem } from '../lib/assignme
 import { BsQrCodeScan } from 'react-icons/bs';
 import { TbClockEdit } from 'react-icons/tb';
 
-// QR の読み取り（カメラと jsQR）は、押したときだけ読み込む
+// QR の読み取り（カメラと ZXing）は、押したときだけ読み込む
 const QrScanner = lazy(() => import('./QrScanner'));
 import AttendPrompt from './AttendPrompt';
 import { AttendForm } from './AttendDialog';
