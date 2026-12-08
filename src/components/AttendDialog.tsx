@@ -11,7 +11,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FiCamera, FiCheckCircle, FiExternalLink } from 'react-icons/fi';
 import { BsQrCodeScan } from 'react-icons/bs';
 import { getLmsSession } from '../lib/lms';
-import { submitAttendance } from '../lib/attendanceMark';
+import { submitAttendance, type AttendanceQr } from '../lib/attendanceMark';
 import { debugSubmit, isDebugAttend } from '../lib/debugAttend';
 import { addAttendLog } from '../lib/attendanceLog';
 import { useOpenAttendance, type AttendTarget } from '../hooks/useOpenAttendance';
@@ -48,26 +48,38 @@ const LmsLink = ({ url }: { url: string }) => (
  * 出席の入力。inline のときは時間割の行の中に 1 本の入力バーで出し、受け付けていないときは QR の読み取りだけ出す
  * （出席済みなら「出席済み」）。inline でないとき（AttendDialog）は、状態をすべて文で出す
  */
-export function AttendForm({ target, inline = false, onScan, onDone }: { target: AttendTarget; inline?: boolean; onScan?: () => void; onDone?: () => void }) {
+export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
+  target: AttendTarget; inline?: boolean; onScan?: () => void; onDone?: () => void;
+  /** 出欠の QR コードから来たとき: パスワードを入れておき、その回に送る（QR の回でなければ送らない） */
+  qr?: AttendanceQr;
+}) {
   const token = getLmsSession()?.token ?? null;
   const queryClient = useQueryClient();
   const open = useOpenAttendance(target, true);
-  const [password, setPassword] = useState('');
+  const [password, setPassword] = useState(qr?.password ?? '');
+  // QR コードで読んだ回（その回のときだけ送る）
+  const [qrSessid, setQrSessid] = useState<number | null>(qr?.sessid ?? null);
   const [status, setStatus] = useState('');
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState(() => !isDebugAttend() && readDone(target.cmid) !== null);
-  const [error, setError] = useState<'password' | 'unknown' | 'closed' | null>(null);
+  const [error, setError] = useState<'password' | 'unknown' | 'closed' | 'otherSession' | null>(null);
   // この画面で出席を送れた回（読み直しが終わるまでのあいだも、入力を出さない）
   const [sentSessid, setSentSessid] = useState<number | null>(() => (isDebugAttend() ? null : readDone(target.cmid)));
   // カメラ（QR・黒板のパスワード）を開いているか
   const [readingText, setReadingText] = useState(false);
   const textScanner = readingText && (
     <Suspense fallback={null}>
-      <TextScanner onPick={(text) => { setPassword(text); setError(null); }} onClose={() => setReadingText(false)} />
+      <TextScanner
+        onPick={(text) => { setPassword(text); setQrSessid(null); setError(null); }}
+        // 出欠の QR コード: パスワードを入れて、そのまま送る（「この授業の出席を送信」を押したとき）
+        onAttendQr={(q) => { setPassword(q.password); setQrSessid(q.sessid); setError(null); submit(q.password, q.sessid); }}
+        onClose={() => setReadingText(false)}
+      />
     </Suspense>
   );
 
-  const submit = async () => {
+  /** 出席を送る。expectSessid があれば（QR コードで読んだ回）、受け付け中の回がそれと同じときだけ送る */
+  const submit = async (pw: string = password, expectSessid: number | null = qrSessid) => {
     const debug = isDebugAttend();
     if (!token && !debug) return;
     setSending(true);
@@ -81,11 +93,15 @@ export function AttendForm({ target, inline = false, onScan, onDone }: { target:
         setError('closed');
         return;
       }
+      if (expectSessid !== null && !debug && current.session.sessid !== expectSessid) {
+        setError('otherSession');
+        return;
+      }
       // 見た目を試しているときは LMS に送らない（覚えもしない）
       sessid = current.session.sessid;
       const r = debug
-        ? await debugSubmit(password.trim())
-        : await submitAttendance(token!, current.session, current.form, { password: password.trim(), status: status || undefined });
+        ? await debugSubmit(pw.trim())
+        : await submitAttendance(token!, current.session, current.form, { password: pw.trim(), status: status || undefined });
       if (!debug && 'diag' in r) {
         addAttendLog({
           at: new Date().toISOString(), course: target.name, cmid: target.cmid, sessid,
@@ -123,6 +139,7 @@ export function AttendForm({ target, inline = false, onScan, onDone }: { target:
   if (isOpen || showInline) {
     const canSend = (!form.needsPassword || password.trim() !== '') && (form.statuses.length === 0 || status !== '');
     const onSubmit = (e: React.FormEvent) => { e.preventDefault(); if (canSend && !sending) submit(); };
+    const otherSessionText = 'この QR コードは、この授業のいま受け付けている回のものではありません。';
     // 時間割の行の中: 1 本の入力バー。受付中は点滅する点と色の付いた枠で表す（受付前は灰色の点・灰色の枠）。
     // 右端にカメラ（QR・パスワード）と「出席」を置く
     if (inline) {
@@ -159,7 +176,7 @@ export function AttendForm({ target, inline = false, onScan, onDone }: { target:
                 spellCheck={false}
                 enterKeyHint="send"
                 value={password}
-                onChange={(e) => { setPassword(e.target.value); setError(null); }}
+                onChange={(e) => { setPassword(e.target.value); setQrSessid(null); setError(null); }}
                 // 文字は 16px（iPhone で入力時に画面が拡大されないように）
                 className="flex-1 min-w-0 h-full pl-2 border-0 bg-transparent text-fg text-base placeholder:text-fg-subtle !outline-none !ring-0 !shadow-none"
               />
@@ -181,6 +198,7 @@ export function AttendForm({ target, inline = false, onScan, onDone }: { target:
           </div>
           {error === 'password' && <p className="mt-1 text-xs font-semibold text-down">パスワードが違います</p>}
           {error === 'closed' && <p className="mt-1 text-xs font-semibold text-warn">まだ出席を受け付けていません</p>}
+          {error === 'otherSession' && <p className="mt-1 text-xs font-semibold text-down">{otherSessionText}</p>}
           {error === 'unknown' && <p className="mt-1 text-xs font-semibold text-down">記録できたか確かめられませんでした。 <LmsLink url={target.url} /></p>}
           {textScanner}
         </form>
@@ -220,7 +238,7 @@ export function AttendForm({ target, inline = false, onScan, onDone }: { target:
               enterKeyHint="send"
               autoFocus
               value={password}
-              onChange={(e) => { setPassword(e.target.value); setError(null); }}
+              onChange={(e) => { setPassword(e.target.value); setQrSessid(null); setError(null); }}
               className={`flex-1 min-w-0 px-3 rounded-lg border bg-surface text-fg text-base focus:outline-none focus:ring-2 focus:ring-accent ${error === 'password' ? 'border-down' : 'border-line-strong'} h-11`}
             />
           )}
@@ -234,6 +252,8 @@ export function AttendForm({ target, inline = false, onScan, onDone }: { target:
           </button>
         </div>
         {error === 'password' && <p className="mt-1.5 text-[13px] font-semibold text-down">パスワードが違います。</p>}
+        {error === 'otherSession' && <p className="mt-1.5 text-[13px] font-semibold text-down">{otherSessionText}</p>}
+        {error === 'closed' && <p className="mt-1.5 text-[13px] font-semibold text-warn">まだ出席を受け付けていません。</p>}
         {error === 'unknown' && (
           <p className="mt-1.5 text-[13px] font-semibold text-down">記録できたか確かめられませんでした。 <LmsLink url={target.url} /></p>
         )}

@@ -1,6 +1,7 @@
 /* src/components/TextScanner.tsx
  * 出席用のカメラ（QR コードと黒板のパスワードを 1 つの画面で読む）。
- *   - QR コード : 映すだけで自動で読む。LMS のページなら「開く」を出す（ほかのサイトは開かない）
+ *   - QR コード : 映すだけで自動で読む。出欠の QR なら「この授業の出席を送信」を出す（LMS を開かずに、FMS から送る）。
+ *                 ほかの LMS のページなら「開く」を出す（ほかのサイトは開かない）
  *   - パスワード : 白い枠に合わせて「撮影」すると、文字認識（OCR）で候補を出す。候補を押すとパスワードの欄に入る
  *                  （送信はしない。本人が確かめて「出席」を押す）
  * どちらも端末の中だけで読む（写真はどこにも送らない）。React.lazy で読み込み、Tesseract.js は撮ったときに初めて読み込む。
@@ -8,8 +9,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import jsQR from 'jsqr';
-import { FiCamera, FiExternalLink, FiRotateCcw, FiX } from 'react-icons/fi';
+import { FiCamera, FiCheckCircle, FiExternalLink, FiRotateCcw, FiX } from 'react-icons/fi';
 import { LMS_BASE } from '../lib/lms';
+import { parseAttendanceQr, type AttendanceQr } from '../lib/attendanceMark';
 import { pickCandidates, prepareImage, recognizeText } from '../lib/passwordOcr';
 
 /** 読み取りの枠（映像に対する割合）。横長の 1〜2 行分 */
@@ -33,7 +35,12 @@ const isLmsUrl = (text: string) => {
   }
 };
 
-export default function TextScanner({ onPick, onClose }: { onPick: (text: string) => void; onClose: () => void }) {
+export default function TextScanner({ onPick, onAttendQr, onClose }: {
+  onPick: (text: string) => void;
+  /** 出欠の QR コードを読んで「この授業の出席を送信」を押したとき（なければ、出欠の QR も「開く」だけ） */
+  onAttendQr?: (qr: AttendanceQr) => void;
+  onClose: () => void;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -190,7 +197,19 @@ export default function TextScanner({ onPick, onClose }: { onPick: (text: string
         ) : phase.kind === 'qr' ? (
           // QR コード: LMS のページなら「開く」（自動で開くと iPhone でブロックされるため、押してもらう）
           <div className="px-4 py-5 space-y-3">
-            {isLmsUrl(phase.text) ? (
+            {onAttendQr && parseAttendanceQr(phase.text) ? (
+              // 出欠の QR: LMS を開かずに、FMS から出席を送る（ログイン・二段階認証が要らない）
+              <>
+                <p className="text-sm font-semibold text-fg">出欠の QR コードを読み取りました。</p>
+                <button type="button" onClick={() => { onAttendQr(parseAttendanceQr(phase.text)!); onClose(); }} className="w-full flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors">
+                  <FiCheckCircle size={15} aria-hidden="true" />
+                  <span className="text-sm font-bold">この授業の出席を送信</span>
+                </button>
+                <a href={phase.text} target="_blank" rel="noopener noreferrer" onClick={onClose} className="inline-flex items-center gap-1 text-xs font-semibold text-link hover:underline">
+                  LMS で開く<FiExternalLink size={12} aria-hidden="true" />
+                </a>
+              </>
+            ) : isLmsUrl(phase.text) ? (
               <>
                 <p className="text-sm font-semibold text-fg">LMS のページの QR コードを読み取りました。</p>
                 <a href={phase.text} target="_blank" rel="noopener noreferrer" onClick={onClose} className="flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors">

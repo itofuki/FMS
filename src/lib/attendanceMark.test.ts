@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cmidFromUrl, judgeSubmit, parseOpenSessions, parseSessionForm } from './attendanceMark';
+import { cmidFromUrl, judgeSubmit, parseAttendanceQr, parseOpenSessions, parseSessionForm } from './attendanceMark';
 
 // 実際の LMS の出欠画面（受け付け中の回があるとき）の形
 const VIEW = `<div class="attendance_mobile_view_page">
@@ -80,5 +80,21 @@ describe('judgeSubmit（送ったあと、記録できたか）', () => {
   });
   it('どれにも当てはまらなければ、確かめられなかった', () => {
     expect(judgeSubmit(view(1, true), view(1, true), view(1, true), 9)).toEqual({ ok: false, reason: 'unknown' });
+  });
+});
+
+describe('parseAttendanceQr（出欠の QR コード）', () => {
+  const base = 'https://lms-tokyo.iput.ac.jp/mod/attendance/attendance.php';
+  it('回の番号とパスワードを取り出す', () => {
+    expect(parseAttendanceQr(`${base}?qrpass=aptxi2&sessid=80733`)).toEqual({ sessid: 80733, password: 'aptxi2' });
+    expect(parseAttendanceQr(` ${base}?sessid=80733&qrpass=aptxi2 `)).toEqual({ sessid: 80733, password: 'aptxi2' });
+  });
+  it('出欠の QR でなければ null', () => {
+    expect(parseAttendanceQr('https://lms-tokyo.iput.ac.jp/mod/attendance/view.php?id=1')).toBeNull();
+    expect(parseAttendanceQr(`https://example.com/mod/attendance/attendance.php?qrpass=a&sessid=1`)).toBeNull();
+    expect(parseAttendanceQr(`http://lms-tokyo.iput.ac.jp/mod/attendance/attendance.php?qrpass=a&sessid=1`)).toBeNull();
+    expect(parseAttendanceQr(`${base}?sessid=80733`)).toBeNull();
+    expect(parseAttendanceQr(`${base}?qrpass=a&sessid=x`)).toBeNull();
+    expect(parseAttendanceQr('aptxi2')).toBeNull();
   });
 });

@@ -1,6 +1,8 @@
 /* src/components/QrScanner.tsx
  * 出欠用の QR コードを、FMS の中でカメラを使って読み取る。
- * 読み取った URL が LMS（lms-tokyo.iput.ac.jp）のものなら「開く」ボタンを出す（自動で開くと、タップを伴わないため
+ * 出欠の QR（…/mod/attendance/attendance.php?qrpass=…&sessid=…）なら、今日の授業の中からその回を受け付けている授業を探し、
+ * パスワードを入れた出席の画面を出す（LMS を開かずに FMS から送るので、ログイン・二段階認証が要らない）。
+ * ほかの LMS の URL なら「開く」ボタンを出す（自動で開くと、タップを伴わないため
  * iPhone の Safari などでポップアップとしてブロックされる）。それ以外は開かずに内容だけ見せる（知らないサイトの QR を開かないため）。
  *
  * 読み取りは、ブラウザに BarcodeDetector があればそれを使い、なければ jsQR を使う（iPhone の Safari など）。
@@ -10,9 +12,24 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import jsQR from 'jsqr';
 import { FiX, FiExternalLink } from 'react-icons/fi';
-import { LMS_BASE } from '../lib/lms';
+import { LMS_BASE, getLmsSession } from '../lib/lms';
+import { findOpenSessions, parseAttendanceQr, type AttendanceQr } from '../lib/attendanceMark';
+import { AttendForm } from './AttendDialog';
+import type { AttendTarget } from '../hooks/useOpenAttendance';
 
-type Props = { onClose: () => void };
+/** targets: 出欠の QR の回を探す授業（今日の授業のうち、出欠ページのあるもの） */
+type Props = { onClose: () => void; targets?: AttendTarget[] };
+
+/** 出欠の QR の回を受け付けている授業（探している途中は 'finding'、見つからなければ null） */
+type Match = 'finding' | AttendTarget | null;
+
+/** その回（sessid）を受け付けている授業を探す。読めなかった授業は飛ばす */
+async function findTarget(token: string, targets: AttendTarget[], qr: AttendanceQr): Promise<AttendTarget | null> {
+  const found = await Promise.all(targets.map((t) => findOpenSessions(token, t.cmid, t.courseId)
+    .then((sessions) => (sessions.some((x) => x.sessid === qr.sessid) ? t : null))
+    .catch(() => null)));
+  return found.find((t) => t) ?? null;
+}
 
 const LMS_HOST = new URL(LMS_BASE).host;
 
@@ -28,11 +45,26 @@ const isLmsUrl = (text: string) => {
 type Detector = { detect: (source: CanvasImageSource) => Promise<{ rawValue: string }[]> };
 type DetectorCtor = new (opts: { formats: string[] }) => Detector;
 
-export default function QrScanner({ onClose }: Props) {
+export default function QrScanner({ onClose, targets = [] }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const qr = result ? parseAttendanceQr(result) : null;
+  const [match, setMatch] = useState<Match>('finding');
+  const token = getLmsSession()?.token ?? null;
+  // 出欠の QR を読んだら、その回を受け付けている授業を探す
+  useEffect(() => {
+    if (!result) return;
+    const q = parseAttendanceQr(result);
+    if (!q || !token) return;
+    let cancelled = false;
+    setMatch('finding');
+    findTarget(token, targets, q).then((t) => { if (!cancelled) setMatch(t); });
+    return () => { cancelled = true; };
+    // 授業の一覧は開いたときのもので探す（読み直しのたびに探し直さない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, token]);
   const closeRef = useRef<HTMLButtonElement>(null);
 
   // 開いたら選択中の位置をダイアログの中（閉じるボタン）へ移し、閉じたら元のボタンへ戻す（キーボード操作用）
@@ -139,6 +171,25 @@ export default function QrScanner({ onClose }: Props) {
 
         {error ? (
           <p className="px-4 py-8 text-sm text-warn text-center">{error}</p>
+        ) : qr && token && match === 'finding' ? (
+          <p className="px-4 py-8 text-sm text-fg-muted text-center">出欠の QR コードを読み取りました。授業を探しています...</p>
+        ) : qr && token && match && match !== 'finding' ? (
+          // 見つかった授業の出席の画面（パスワードは入れてある。「出席」を押すと送る）
+          <div className="px-4 py-5 space-y-3">
+            <div>
+              <p className="text-[15px] font-bold text-fg">{match.name}</p>
+              {match.subtitle && <p className="text-xs text-fg-muted">{match.subtitle}</p>}
+            </div>
+            <AttendForm target={match} qr={qr} />
+          </div>
+        ) : qr && token ? (
+          <div className="px-4 py-5 space-y-3">
+            <p className="text-sm font-semibold text-fg">この QR コードの回を受け付けている授業が、今日の時間割に見つかりませんでした。</p>
+            <a href={result!} target="_blank" rel="noopener noreferrer" onClick={onClose} className="flex items-center justify-center gap-1.5 h-11 rounded-md border border-line-strong text-fg hover:bg-surface-3 transition-colors">
+              <span className="text-sm font-bold">LMS で開く</span>
+              <FiExternalLink size={14} aria-hidden="true" />
+            </a>
+          </div>
         ) : result && isLmsUrl(result) ? (
           <div className="px-4 py-5 space-y-3">
             <p className="text-sm font-semibold text-fg">LMS のページを読み取りました。</p>
@@ -168,7 +219,7 @@ export default function QrScanner({ onClose }: Props) {
         )}
         <canvas ref={canvasRef} className="hidden" />
         <p className="px-4 py-3 text-xs text-fg-muted">
-          出欠の QR コードを枠に合わせてください。LMS のページなら「開く」が出ます。
+          出欠の QR コードを枠に合わせてください。読み取ると、LMS を開かずに出席を送れます。
         </p>
       </div>
     </div>,
