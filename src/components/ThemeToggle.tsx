@@ -5,6 +5,7 @@
 import { useEffect } from 'react';
 import { useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
 import { FiMoon, FiSun } from 'react-icons/fi';
+import { useT } from '../i18n';
 
 // ブラウザのアドレスバーの色。上の細いバー（ライトは白、ダークは slate-800）と揃える
 const THEME_COLOR = { light: '#ffffff', dark: '#1e293b' } as const;
@@ -26,7 +27,8 @@ export function ThemeToggleButton({ className = '' }: { className?: string }) {
   const { setColorScheme } = useMantineColorScheme();
   const computed = useComputedColorScheme('light');
   const next = computed === 'dark' ? 'light' : 'dark';
-  const label = next === 'dark' ? 'ダークモードにする' : 'ライトモードにする';
+  const t = useT();
+  const label = next === 'dark' ? t.theme.toDark : t.theme.toLight;
   return (
     <button
       type="button"
@@ -40,18 +42,20 @@ export function ThemeToggleButton({ className = '' }: { className?: string }) {
   );
 }
 
-const OPTIONS: { value: 'light' | 'dark'; label: string; icon: typeof FiSun }[] = [
-  { value: 'light', label: 'ライト', icon: FiSun },
-  { value: 'dark', label: 'ダーク', icon: FiMoon },
+const OPTIONS: { value: 'light' | 'dark'; icon: typeof FiSun }[] = [
+  { value: 'light', icon: FiSun },
+  { value: 'dark', icon: FiMoon },
 ];
 
 /** 設定画面用: ライト / ダーク の 2 択（選んだ瞬間に反映・この端末に保存） */
 export function ThemeSelector() {
   const { setColorScheme } = useMantineColorScheme();
   const computed = useComputedColorScheme('light');
+  const t = useT();
   return (
-    <div role="radiogroup" aria-label="テーマ" className="inline-flex w-full sm:w-auto rounded-lg border border-line bg-surface-2 p-1">
-      {OPTIONS.map(({ value, label, icon: Icon }) => {
+    <div role="radiogroup" aria-label={t.theme.label} className="inline-flex w-full sm:w-auto rounded-lg border border-line bg-surface-2 p-1">
+      {OPTIONS.map(({ value, icon: Icon }) => {
+        const label = t.theme[value];
         const selected = computed === value;
         return (
           <button

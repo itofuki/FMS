@@ -14,7 +14,7 @@ import { ja } from 'date-fns/locale';
 import { TextInput, Select, Button, Group, SimpleGrid, Menu, ActionIcon } from '@mantine/core';
 import { DatePickerInput, type DayProps } from '@mantine/dates';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import LocaleLink from './LocaleLink';
 import 'dayjs/locale/ja';
 import { toast } from 'sonner';
 import DOMPurify from 'dompurify';
@@ -750,7 +750,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
       tone="info"
       title="LMSの課題はまだ表示されていません"
       description="設定画面からLMSにログインすると、課題を自動で取得します。"
-      action={<Link to="/login?relogin=1" className={NOTICE_ACTION_CLASS.info}>LMSにログイン</Link>}
+      action={<LocaleLink to="/login?relogin=1" className={NOTICE_ACTION_CLASS.info}>LMSにログイン</LocaleLink>}
     />
   ) : isLmsApiError ? (
     isTokenExpired ? (
@@ -758,7 +758,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
         tone="danger"
         title="LMSのログイン有効期限が切れました"
         description="表示中のLMSの課題は最新ではない可能性があります。"
-        action={<Link to="/login?relogin=1" className={NOTICE_ACTION_CLASS.danger}>再ログイン</Link>}
+        action={<LocaleLink to="/login?relogin=1" className={NOTICE_ACTION_CLASS.danger}>再ログイン</LocaleLink>}
       />
     ) : (
       <NoticeBar

@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { supabase } from "../lib/supabaseClient";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
+import { useLocaleNavigate } from "../i18n";
 import { useSidebar, type ChapterLink } from "../contexts/SidebarContext";
 import { useScheduledReloader } from "../hooks/useScheduledReloader";
 import { TimetableContainer, type Day, type Subject } from '../components/Timetable';
@@ -116,7 +117,7 @@ export default function MyPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeChapter]);
 
-  const navigate = useNavigate();
+  const navigate = useLocaleNavigate();
   const [isWeeklyView, setIsWeeklyView] = useState(false);
   const [weeklySubjects, setWeeklySubjects] = useState<Record<Day, Subject[]>>({ Mon: [], Tue: [], Wed: [], Thu: [], Fri: [] });
   // 今週から EVENTS_WEEKS 週分のイレギュラーな授業回（休講・時刻や教室の変更・補講・臨時授業）。管理者が登録したもの
