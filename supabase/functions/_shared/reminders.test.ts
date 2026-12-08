@@ -66,7 +66,7 @@ describe('授業ごとの時刻（管理者が調整した時刻）', () => {
     ({ id, wday: 'Mon', period, ...extra });
 
   it('調整がなければ時限の本来の時刻、あればその時刻', () => {
-    expect(classMinutes(row(1, 1))).toEqual({ start: 9 * 60 + 15, end: 10 * 60 + 55 });
+    expect(classMinutes(row(1, 1))).toEqual({ start: 9 * 60 + 15, end: 10 * 60 + 45 });
     expect(classMinutes(row(1, 1, { start_time: '09:30', end_time: '11:00' }))).toEqual({ start: 9 * 60 + 30, end: 11 * 60 });
   });
 

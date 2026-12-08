@@ -5,12 +5,13 @@ import { periodState, minutesLeft, focusPeriod, formatMinutes, mondayOf, toYmd, 
 const at = (h: number, m: number, day = 17) => new Date(2026, 10, day, h, m);
 
 describe('periodState / minutesLeft', () => {
-  it('1限(9:15-10:55)の前・最中・後', () => {
+  it('1限(9:15-10:45)の前・最中・後', () => {
     expect(periodState(1, at(9, 0))).toBe('before');
     expect(minutesLeft(1, at(9, 0))).toBe(15);
     expect(periodState(1, at(9, 15))).toBe('current');
-    expect(minutesLeft(1, at(10, 20))).toBe(35);
-    expect(periodState(1, at(10, 55))).toBe('after');
+    expect(minutesLeft(1, at(10, 20))).toBe(25);
+    expect(periodState(1, at(10, 44))).toBe('current');
+    expect(periodState(1, at(10, 45))).toBe('after');
     expect(minutesLeft(1, at(11, 0))).toBe(0);
   });
 });
@@ -57,6 +58,7 @@ describe('currentPeriodLabel', () => {
   it('授業時間外（1限前・休み時間・昼休み・6限後・土日）は null', () => {
     expect(currentPeriodLabel(at(8, 0))).toBeNull();
     expect(currentPeriodLabel(at(12, 40))).toBeNull();
+    expect(currentPeriodLabel(at(10, 50))).toBeNull();
     expect(currentPeriodLabel(at(14, 55))).toBeNull();
     expect(currentPeriodLabel(at(19, 50))).toBeNull();
     expect(currentPeriodLabel(at(10, 0, 21))).toBeNull();
@@ -84,9 +86,9 @@ describe('jstYmd', () => {
 
 describe('授業ごとの時刻（管理者が調整した時刻）', () => {
   it('調整がなければ時限の本来の時刻、あればその時刻', () => {
-    expect(subjectTime({ period: 1 })).toEqual({ start: { h: 9, m: 15 }, end: { h: 10, m: 55 } });
+    expect(subjectTime({ period: 1 })).toEqual({ start: { h: 9, m: 15 }, end: { h: 10, m: 45 } });
     expect(subjectTime({ period: 1, startTime: '09:30', endTime: '11:00' })).toEqual({ start: { h: 9, m: 30 }, end: { h: 11, m: 0 } });
-    expect(subjectTime({ period: 1, startTime: '09:30' })).toEqual({ start: { h: 9, m: 30 }, end: { h: 10, m: 55 } });
+    expect(subjectTime({ period: 1, startTime: '09:30' })).toEqual({ start: { h: 9, m: 30 }, end: { h: 10, m: 45 } });
   });
 
   it('授業中・残り時間は調整した時刻で数える', () => {
