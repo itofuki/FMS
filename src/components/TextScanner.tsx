@@ -7,14 +7,13 @@
  * どちらも端末の中だけで読む（写真はどこにも送らない）。React.lazy で読み込み、Tesseract.js は撮ったときに初めて読み込む。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import jsQR from 'jsqr';
-import { FiCamera, FiCheckCircle, FiExternalLink, FiRotateCcw, FiType, FiX } from 'react-icons/fi';
+import { FiCamera, FiCheckCircle, FiExternalLink, FiRotateCcw, FiType } from 'react-icons/fi';
 import { BsQrCodeScan } from 'react-icons/bs';
 import { LMS_BASE } from '../lib/lms';
 import { parseAttendanceQr, type AttendanceQr } from '../lib/attendanceMark';
 import { useCameraZoom, visibleRegion } from '../hooks/useCameraZoom';
-import ZoomButtons from './ZoomButtons';
+import CameraScreen from './CameraScreen';
 import { pickCandidates, prepareImage, recognizeText } from '../lib/passwordOcr';
 
 type Phase =
@@ -174,114 +173,105 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
     onClose();
   };
 
-  return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="カメラで読み取る" className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-xl bg-surface overflow-hidden shadow-xl">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-line">
-          <p className="text-[15px] font-bold text-fg">カメラで読み取る</p>
-          <button type="button" onClick={onClose} aria-label="閉じる" className="p-1.5 -mr-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3">
-            <FiX size={20} />
+  // 読み取ったあと・エラーのときに、下から出る面の中身（カメラのあいだは出さない）
+  const sheet = error ? (
+    <p className="px-4 py-8 text-sm text-warn text-center">{error}</p>
+  ) : phase.kind === 'camera' ? null : phase.kind === 'qr' ? (
+    // QR コード: LMS のページなら「開く」（自動で開くと iPhone でブロックされるため、押してもらう）
+    <div className="px-4 py-5 space-y-3">
+      {onAttendQr && parseAttendanceQr(phase.text) ? (
+        // 出欠の QR: LMS を開かずに、FMS から出席を送る（ログイン・二段階認証が要らない）
+        <>
+          <p className="text-sm font-semibold text-fg">出欠の QR コードを読み取りました。</p>
+          <button type="button" onClick={() => { onAttendQr(parseAttendanceQr(phase.text)!); onClose(); }} className="w-full flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors">
+            <FiCheckCircle size={15} aria-hidden="true" />
+            <span className="text-sm font-bold">この授業の出席を送信</span>
           </button>
-        </div>
+          <a href={phase.text} target="_blank" rel="noopener noreferrer" onClick={onClose} className="inline-flex items-center gap-1 text-xs font-semibold text-link hover:underline">
+            LMS で開く<FiExternalLink size={12} aria-hidden="true" />
+          </a>
+        </>
+      ) : isLmsUrl(phase.text) ? (
+        <>
+          <p className="text-sm font-semibold text-fg">LMS のページの QR コードを読み取りました。</p>
+          <a href={phase.text} target="_blank" rel="noopener noreferrer" onClick={onClose} className="flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors">
+            <span className="text-sm font-bold">開く</span>
+            <FiExternalLink size={14} aria-hidden="true" />
+          </a>
+        </>
+      ) : (
+        <>
+          <p className="text-sm font-semibold text-fg">LMS の URL ではないため、開きませんでした。</p>
+          <p className="text-xs text-fg-muted break-all bg-surface-2 rounded-md px-3 py-2">{phase.text}</p>
+        </>
+      )}
+      <button type="button" onClick={() => setPhase({ kind: 'camera' })} className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-full border border-line-strong text-fg text-sm font-semibold hover:bg-surface-3 transition-colors">
+        <FiRotateCcw size={14} aria-hidden="true" />もう一度読み取る
+      </button>
+    </div>
+  ) : (
+    <div className="px-4 py-4 space-y-3">
+      {/* 読み取りに使った画像（白黒にしたもの） */}
+      <img src={phase.image} alt="読み取った部分" className="w-full max-h-28 object-contain rounded-md bg-white border border-line" />
+      {phase.kind === 'reading' ? (
+        <p className="py-3 text-center text-sm text-fg-muted">読み取り中...（初回は準備に少し時間がかかります）</p>
+      ) : (
+        <>
+          {phase.candidates.length > 0 ? (
+            <div>
+              <p className="text-xs text-fg-muted mb-1.5">押すとパスワードの欄に入ります。<span className="font-semibold text-warn">大文字・小文字（x と X、o と O など）は読み違えやすい</span>ので、黒板と見比べて、違えば下で直してください。</p>
+              <div className="flex flex-wrap gap-2">
+                {phase.candidates.map((c) => (
+                  <button key={c} type="button" onClick={() => pick(c)} className="h-9 px-3.5 rounded-lg border border-accent text-accent font-bold font-mono text-base hover:bg-accent-soft transition-colors">
+                    {c}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-fg-muted">文字を読み取れませんでした。パスワードを画面に大きく映して、撮り直してください。</p>
+          )}
+          {/* 読み違えたときは、ここで直してから入れる */}
+          <form onSubmit={(e) => { e.preventDefault(); pick(manual); }} className="flex gap-2">
+            <input
+              value={manual}
+              onChange={(e) => setManual(e.target.value)}
+              aria-label="読み取った文字を直す"
+              placeholder="直して入れる"
+              autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+              className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-line-strong bg-surface text-fg text-base font-mono focus:outline-none focus:ring-2 focus:ring-accent"
+            />
+            <button type="submit" disabled={!manual.trim()} className="h-10 px-4 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-on-accent text-sm font-bold disabled:opacity-40">入れる</button>
+          </form>
+          <button type="button" onClick={() => setPhase({ kind: 'camera' })} className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-full border border-line-strong text-fg text-sm font-semibold hover:bg-surface-3 transition-colors">
+            <FiRotateCcw size={14} aria-hidden="true" />撮り直す
+          </button>
+        </>
+      )}
+    </div>
+  );
 
-        {error ? (
-          <p className="px-4 py-8 text-sm text-warn text-center">{error}</p>
-        ) : phase.kind === 'camera' ? (
-          <>
-            {/* 枠は付けない（映っている範囲をそのまま読む） */}
-            <div className="relative bg-black aspect-[4/3] overflow-hidden">
-              <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" style={zoom.digital > 1 ? { transform: `scale(${zoom.digital})` } : undefined} />
-              <ZoomButtons levels={zoom.levels} zoom={zoom.zoom} onChange={zoom.setZoom} />
-            </div>
-            <div className="px-4 pt-3 pb-4 space-y-3">
-              {/* 読み方は 2 通り */}
-              <dl className="grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1.5 text-[13px] [word-break:auto-phrase]">
-                <dt className="inline-flex items-center gap-1.5 font-semibold text-fg"><BsQrCodeScan size={14} aria-hidden="true" />QR コード</dt>
-                <dd className="text-fg-muted">映すだけで読み取ります</dd>
-                <dt className="inline-flex items-center gap-1.5 font-semibold text-fg"><FiType size={14} aria-hidden="true" />パスワード</dt>
-                <dd className="text-fg-muted">大きく映して撮影します</dd>
-              </dl>
-              <button type="button" onClick={shoot} className="w-full inline-flex items-center justify-center gap-2 h-11 rounded-full bg-accent-solid hover:bg-accent-solid-hover text-on-accent font-bold transition-colors">
-                <FiCamera size={17} aria-hidden="true" />パスワードを撮影
-              </button>
-            </div>
-          </>
-        ) : phase.kind === 'qr' ? (
-          // QR コード: LMS のページなら「開く」（自動で開くと iPhone でブロックされるため、押してもらう）
-          <div className="px-4 py-5 space-y-3">
-            {onAttendQr && parseAttendanceQr(phase.text) ? (
-              // 出欠の QR: LMS を開かずに、FMS から出席を送る（ログイン・二段階認証が要らない）
-              <>
-                <p className="text-sm font-semibold text-fg">出欠の QR コードを読み取りました。</p>
-                <button type="button" onClick={() => { onAttendQr(parseAttendanceQr(phase.text)!); onClose(); }} className="w-full flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors">
-                  <FiCheckCircle size={15} aria-hidden="true" />
-                  <span className="text-sm font-bold">この授業の出席を送信</span>
-                </button>
-                <a href={phase.text} target="_blank" rel="noopener noreferrer" onClick={onClose} className="inline-flex items-center gap-1 text-xs font-semibold text-link hover:underline">
-                  LMS で開く<FiExternalLink size={12} aria-hidden="true" />
-                </a>
-              </>
-            ) : isLmsUrl(phase.text) ? (
-              <>
-                <p className="text-sm font-semibold text-fg">LMS のページの QR コードを読み取りました。</p>
-                <a href={phase.text} target="_blank" rel="noopener noreferrer" onClick={onClose} className="flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors">
-                  <span className="text-sm font-bold">開く</span>
-                  <FiExternalLink size={14} aria-hidden="true" />
-                </a>
-              </>
-            ) : (
-              <>
-                <p className="text-sm font-semibold text-fg">LMS の URL ではないため、開きませんでした。</p>
-                <p className="text-xs text-fg-muted break-all bg-surface-2 rounded-md px-3 py-2">{phase.text}</p>
-              </>
-            )}
-            <button type="button" onClick={() => setPhase({ kind: 'camera' })} className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-full border border-line-strong text-fg text-sm font-semibold hover:bg-surface-3 transition-colors">
-              <FiRotateCcw size={14} aria-hidden="true" />もう一度読み取る
-            </button>
-          </div>
-        ) : (
-          <div className="px-4 py-4 space-y-3">
-            {/* 読み取りに使った画像（白黒にしたもの） */}
-            <img src={phase.image} alt="読み取った部分" className="w-full max-h-28 object-contain rounded-md bg-white border border-line" />
-            {phase.kind === 'reading' ? (
-              <p className="py-3 text-center text-sm text-fg-muted">読み取り中...（初回は準備に少し時間がかかります）</p>
-            ) : (
-              <>
-                {phase.candidates.length > 0 ? (
-                  <div>
-                    <p className="text-xs text-fg-muted mb-1.5">押すとパスワードの欄に入ります。<span className="font-semibold text-warn">大文字・小文字（x と X、o と O など）は読み違えやすい</span>ので、黒板と見比べて、違えば下で直してください。</p>
-                    <div className="flex flex-wrap gap-2">
-                      {phase.candidates.map((c) => (
-                        <button key={c} type="button" onClick={() => pick(c)} className="h-9 px-3.5 rounded-lg border border-accent text-accent font-bold font-mono text-base hover:bg-accent-soft transition-colors">
-                          {c}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-sm text-fg-muted">文字を読み取れませんでした。パスワードを画面に大きく映して、撮り直してください。</p>
-                )}
-                {/* 読み違えたときは、ここで直してから入れる */}
-                <form onSubmit={(e) => { e.preventDefault(); pick(manual); }} className="flex gap-2">
-                  <input
-                    value={manual}
-                    onChange={(e) => setManual(e.target.value)}
-                    aria-label="読み取った文字を直す"
-                    placeholder="直して入れる"
-                    autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-                    className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-line-strong bg-surface text-fg text-base font-mono focus:outline-none focus:ring-2 focus:ring-accent"
-                  />
-                  <button type="submit" disabled={!manual.trim()} className="h-10 px-4 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-on-accent text-sm font-bold disabled:opacity-40">入れる</button>
-                </form>
-                <button type="button" onClick={() => setPhase({ kind: 'camera' })} className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-full border border-line-strong text-fg text-sm font-semibold hover:bg-surface-3 transition-colors">
-                  <FiRotateCcw size={14} aria-hidden="true" />撮り直す
-                </button>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-    </div>,
-    document.body,
+  return (
+    <CameraScreen
+      title="カメラで読み取る"
+      onClose={onClose}
+      videoRef={videoRef}
+      zoom={zoom}
+      hint={
+        // 読み方は 2 通り（枠は付けない。映っている範囲をそのまま読む）
+        <dl className="grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1.5 [word-break:auto-phrase]">
+          <dt className="inline-flex items-center gap-1.5 font-bold"><BsQrCodeScan size={14} aria-hidden="true" />QR コード</dt>
+          <dd className="text-white/85">映すだけで読み取ります</dd>
+          <dt className="inline-flex items-center gap-1.5 font-bold"><FiType size={14} aria-hidden="true" />パスワード</dt>
+          <dd className="text-white/85">大きく映して撮影します</dd>
+        </dl>
+      }
+      actions={
+        <button type="button" onClick={shoot} className="flex-1 inline-flex items-center justify-center gap-2 h-14 rounded-full bg-accent-solid hover:bg-accent-solid-hover text-on-accent font-bold transition-colors focus-visible:outline-2 focus-visible:outline-white">
+          <FiCamera size={18} aria-hidden="true" />パスワードを撮影
+        </button>
+      }
+      sheet={sheet}
+    />
   );
 }
