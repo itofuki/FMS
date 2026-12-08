@@ -5,17 +5,17 @@
  * ほかの LMS の URL なら「開く」ボタンを出す（自動で開くと、タップを伴わないため
  * iPhone の Safari などでポップアップとしてブロックされる）。それ以外は開かずに内容だけ見せる（知らないサイトの QR を開かないため）。
  *
- * 読み取りは、ブラウザに BarcodeDetector があればそれを使い、なければ jsQR を使う（iPhone の Safari など）。
- * このファイルは React.lazy で読み込むので、jsQR は QR を開いたときだけダウンロードされる。
+ * 読み取りは lib/qrReader.ts（ブラウザに BarcodeDetector があればそれ、なければ ZXing。iPhone の Safari など）。
+ * このファイルは React.lazy で読み込むので、読み取りの部品は QR を開いたときだけダウンロードされる。
  */
 import { useEffect, useRef, useState } from 'react';
-import jsQR from 'jsqr';
 import { FiExternalLink } from 'react-icons/fi';
 import { LMS_BASE, getLmsSession } from '../lib/lms';
 import { findOpenSessions, parseAttendanceQr, type AttendanceQr } from '../lib/attendanceMark';
 import { AttendForm } from './AttendDialog';
 import type { AttendTarget } from '../hooks/useOpenAttendance';
 import { useCameraZoom, visibleRegion } from '../hooks/useCameraZoom';
+import { createQrReader, drawRegion } from '../lib/qrReader';
 import CameraScreen from './CameraScreen';
 
 /** targets: 出欠の QR の回を探す授業（今日の授業のうち、出欠ページのあるもの） */
@@ -43,8 +43,6 @@ const isLmsUrl = (text: string) => {
   }
 };
 
-type Detector = { detect: (source: CanvasImageSource) => Promise<{ rawValue: string }[]> };
-type DetectorCtor = new (opts: { formats: string[] }) => Detector;
 
 export default function QrScanner({ onClose, targets = [] }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -81,8 +79,7 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
     let stream: MediaStream | null = null;
     let raf = 0;
     let stopped = false;
-    const Ctor = (window as unknown as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
-    const detector = Ctor ? new Ctor({ formats: ['qr_code'] }) : null;
+    const readQr = createQrReader();
     const canvas = document.createElement('canvas');
 
     const found = (text: string) => {
@@ -98,24 +95,9 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
         try {
           // 映像を拡大しているときは、見えている範囲だけを、元の大きさまで引き伸ばして読む
           const digital = digitalRef.current;
-          if (detector && digital === 1) {
-            const codes = await detector.detect(video);
-            if (codes[0]?.rawValue) return found(codes[0].rawValue);
-          } else {
-            const r = digital === 1 ? { x: 0, y: 0, w: 1, h: 1 } : visibleRegion(video, digital);
-            const sx = r.x * video.videoWidth, sy = r.y * video.videoHeight;
-            const sw = r.w * video.videoWidth, sh = r.h * video.videoHeight;
-            canvas.width = Math.round(sw * digital);
-            canvas.height = Math.round(sh * digital);
-            const ctx = canvas.getContext('2d', { willReadFrequently: true });
-            if (ctx) {
-              ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-              const text = detector
-                ? (await detector.detect(canvas))[0]?.rawValue
-                : jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' })?.data;
-              if (text) return found(text);
-            }
-          }
+          drawRegion(video, canvas, digital === 1 ? { x: 0, y: 0, w: 1, h: 1 } : visibleRegion(video, digital), digital);
+          const text = await readQr(canvas);
+          if (text) return found(text);
         } catch {
           /* 1 コマ読めなくても次のコマで続ける */
         }

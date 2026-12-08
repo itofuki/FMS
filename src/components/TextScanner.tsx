@@ -7,12 +7,12 @@
  * どちらも端末の中だけで読む（写真はどこにも送らない）。React.lazy で読み込み、Tesseract.js は撮ったときに初めて読み込む。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import jsQR from 'jsqr';
 import { FiCamera, FiCheckCircle, FiExternalLink, FiRotateCcw, FiType } from 'react-icons/fi';
 import { BsQrCodeScan } from 'react-icons/bs';
 import { LMS_BASE } from '../lib/lms';
 import { parseAttendanceQr, type AttendanceQr } from '../lib/attendanceMark';
 import { rectToRegion, useCameraZoom, visibleRegion } from '../hooks/useCameraZoom';
+import { createQrReader, drawRegion } from '../lib/qrReader';
 import CameraScreen from './CameraScreen';
 import { pickCandidates, prepareImage, recognizeText } from '../lib/passwordOcr';
 
@@ -22,8 +22,6 @@ type Phase =
   | { kind: 'reading'; image: string }
   | { kind: 'result'; image: string; candidates: string[] };
 
-type Detector = { detect: (source: CanvasImageSource) => Promise<{ rawValue: string }[]> };
-type DetectorCtor = new (opts: { formats: string[] }) => Detector;
 
 const isLmsUrl = (text: string) => {
   try {
@@ -90,11 +88,10 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
     if (phase.kind !== 'camera') return;
     let stopped = false;
     startCamera(() => stopped);
-    // 映っている QR コードを、撮影を待たずに読み続ける（BarcodeDetector があればそれ、なければ jsQR）
+    // 映っている QR コードを、撮影を待たずに読み続ける（lib/qrReader.ts。BarcodeDetector があればそれ、なければ ZXing）
     let raf = 0;
     let frame = 0;
-    const Ctor = (window as unknown as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
-    const detector = Ctor ? new Ctor({ formats: ['qr_code'] }) : null;
+    const readQr = createQrReader();
     const canvas = document.createElement('canvas');
     const tick = async () => {
       if (stopped) return;
@@ -102,29 +99,10 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
       // 3 コマに 1 回だけ読む（撮影の操作を重くしないため）
       if (video && video.readyState >= 2 && video.videoWidth && frame++ % 3 === 0) {
         try {
-          let text: string | null = null;
           // 映像を拡大しているときは、見えている範囲だけを読む（拡大した分、小さな QR も読める）
           const digital = digitalRef.current;
-          if (detector && digital === 1) {
-            text = (await detector.detect(video))[0]?.rawValue ?? null;
-          } else {
-            const r = digital === 1 ? { x: 0, y: 0, w: 1, h: 1 } : visibleRegion(video, digital);
-            const sx = r.x * video.videoWidth, sy = r.y * video.videoHeight;
-            const sw = r.w * video.videoWidth, sh = r.h * video.videoHeight;
-            // 拡大した範囲は元の大きさまで引き伸ばす（QR の点が小さすぎて読めないのを防ぐ）
-            canvas.width = Math.round(sw * digital);
-            canvas.height = Math.round(sh * digital);
-            const ctx = canvas.getContext('2d', { willReadFrequently: true });
-            if (ctx) {
-              ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-              if (detector) {
-                text = (await detector.detect(canvas))[0]?.rawValue ?? null;
-              } else {
-                const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                text = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
-              }
-            }
-          }
+          drawRegion(video, canvas, digital === 1 ? { x: 0, y: 0, w: 1, h: 1 } : visibleRegion(video, digital), digital);
+          const text = await readQr(canvas);
           if (text && !stopped) {
             stopped = true;
             stopCamera();
