@@ -16,6 +16,8 @@ import { LMS_BASE, getLmsSession } from '../lib/lms';
 import { findOpenSessions, parseAttendanceQr, type AttendanceQr } from '../lib/attendanceMark';
 import { AttendForm } from './AttendDialog';
 import type { AttendTarget } from '../hooks/useOpenAttendance';
+import { useCameraZoom, visibleRegion } from '../hooks/useCameraZoom';
+import ZoomButtons from './ZoomButtons';
 
 /** targets: 出欠の QR の回を探す授業（今日の授業のうち、出欠ページのあるもの） */
 type Props = { onClose: () => void; targets?: AttendTarget[] };
@@ -66,6 +68,9 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, token]);
   const closeRef = useRef<HTMLButtonElement>(null);
+  // ズーム（1× / 2× / 3×）
+  const zoom = useCameraZoom();
+  const { attach, digitalRef } = zoom;
 
   // 開いたら選択中の位置をダイアログの中（閉じるボタン）へ移し、閉じたら元のボタンへ戻す（キーボード操作用）
   useEffect(() => {
@@ -93,18 +98,24 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
       const canvas = canvasRef.current;
       if (video && canvas && video.readyState >= 2 && video.videoWidth) {
         try {
-          if (detector) {
+          // 映像を拡大しているときは、見えている範囲だけを、元の大きさまで引き伸ばして読む
+          const digital = digitalRef.current;
+          if (detector && digital === 1) {
             const codes = await detector.detect(video);
             if (codes[0]?.rawValue) return found(codes[0].rawValue);
           } else {
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
+            const r = digital === 1 ? { x: 0, y: 0, w: 1, h: 1 } : visibleRegion(video, digital);
+            const sx = r.x * video.videoWidth, sy = r.y * video.videoHeight;
+            const sw = r.w * video.videoWidth, sh = r.h * video.videoHeight;
+            canvas.width = Math.round(sw * digital);
+            canvas.height = Math.round(sh * digital);
             const ctx = canvas.getContext('2d', { willReadFrequently: true });
             if (ctx) {
-              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-              const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-              const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-              if (code?.data) return found(code.data);
+              ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+              const text = detector
+                ? (await detector.detect(canvas))[0]?.rawValue
+                : jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' })?.data;
+              if (text) return found(text);
             }
           }
         } catch {
@@ -122,6 +133,7 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
         if (stopped) return stream.getTracks().forEach((t) => t.stop());
+        attach(stream);
         const video = videoRef.current;
         if (!video) return;
         video.srcObject = stream;
@@ -155,7 +167,7 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
       stream?.getTracks().forEach((t) => t.stop());
       window.removeEventListener('keydown', onKey);
     };
-  }, [onClose]);
+  }, [onClose, attach, digitalRef]);
 
   // 時間割の右の列の中ではなく body の直下に出す（外側の要素の重なり順・transform に縛られて、
   // 授業カードの後ろに回ってしまうのを防ぐ）
@@ -211,8 +223,9 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
             <p className="text-xs text-fg-muted break-all bg-surface-2 rounded-md px-3 py-2">{result}</p>
           </div>
         ) : (
-          <div className="relative bg-black aspect-square">
-            <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" />
+          <div className="relative bg-black aspect-square overflow-hidden">
+            <video ref={videoRef} playsInline muted className="absolute inset-0 w-full h-full object-cover" style={zoom.digital > 1 ? { transform: `scale(${zoom.digital})` } : undefined} />
+            <ZoomButtons levels={zoom.levels} zoom={zoom.zoom} onChange={zoom.setZoom} />
             {/* 読み取り枠の目安 */}
             <div className="absolute inset-[18%] border-2 border-white/80 rounded-lg pointer-events-none" aria-hidden="true" />
           </div>
