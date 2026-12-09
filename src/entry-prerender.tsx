@@ -17,6 +17,7 @@ export async function render(path: string): Promise<string> {
   const context = await handler.query(new Request(`${SITE_URL}${path}`));
   if (context instanceof Response) throw new Error(`${path} を描けませんでした（${context.status}）`);
   const router = createStaticRouter(handler.dataRoutes, context);
+  const errors: unknown[] = [];
   const { prelude } = await prerenderToNodeStream(
     <React.StrictMode>
       <MantineProvider defaultColorScheme="auto" theme={theme}>
@@ -25,7 +26,10 @@ export async function render(path: string): Promise<string> {
         </AppProviders>
       </MantineProvider>
     </React.StrictMode>,
+    // 描く途中のエラーは、ビルドを止めて知らせる（欠けた HTML を作らないように）
+    { onError: (error) => { errors.push(error); } },
   );
+  if (errors.length) throw new Error(`${path} を描けませんでした: ${String(errors[0])}`);
   // 描き終わるまで待ってから（読み込み途中の画面がない状態で）文字にする
   const chunks: Uint8Array[] = [];
   for await (const chunk of prelude) chunks.push(chunk as Uint8Array);
