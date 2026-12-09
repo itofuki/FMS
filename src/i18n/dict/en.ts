@@ -73,6 +73,7 @@ export const en: Dict = {
     fixPlaceholder: 'Type the correct text',
     use: 'Use',
     retake: 'Retake',
+    aiNote: 'Read with Google’s AI (Gemini). The photo is not stored.',
   },
   attend: {
     openPage: 'Open the attendance page',

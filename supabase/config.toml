@@ -456,6 +456,13 @@ verify_jwt = false
 import_map = "./functions/lms-login/deno.json"
 entrypoint = "./functions/lms-login/index.ts"
 
+[functions.read-password]
+enabled = true
+# ログインしている人が呼ぶ（出席のカメラで、黒板の写真からパスワードを読む）
+verify_jwt = true
+import_map = "./functions/read-password/deno.json"
+entrypoint = "./functions/read-password/index.ts"
+
 [functions.generate-quiz]
 enabled = true
 # 管理者だけが呼ぶ（関数の中でも is_admin() で確かめる）

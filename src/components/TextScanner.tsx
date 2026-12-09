@@ -2,9 +2,12 @@
  * 出席用のカメラ（QR コードと黒板のパスワードを 1 つの画面で読む）。
  *   - QR コード : 映すだけで自動で読む。出欠の QR なら「この授業の出席を送信」を出す（LMS を開かずに、FMS から送る）。
  *                 ほかの LMS のページなら「開く」を出す（ほかのサイトは開かない）
- *   - パスワード : 四角の内側の横長の枠に映して「撮影」すると、枠の中を文字認識（OCR）で読み、候補を出す。候補を押すとパスワードの欄に入る
- *                  （送信はしない。本人が確かめて「出席」を押す）
- * どちらも端末の中だけで読む（写真はどこにも送らない）。React.lazy で読み込み、Tesseract.js は撮ったときに初めて読み込む。
+ *   - パスワード : 四角の内側の横長の枠に映して「撮影」すると、枠の中を読み、候補を出す。候補を押すとパスワードの欄に入る
+ *                  （送信はしない。本人が確かめて「出席」を押す）。
+ *                  手書きにも強い AI（サーバーの read-password → Gemini）と、端末の中の文字認識（Tesseract）を同時に始め、
+ *                  AI で読めればその候補、だめなら（混雑・通信できないなど）端末の中の文字認識の候補を出す。
+ *                  AI に送るのは枠の中の切り抜きだけで、どこにも保存しない。
+ * QR は端末の中だけで読む。React.lazy で読み込み、Tesseract.js は撮ったときに初めて読み込む。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FiCamera, FiCheckCircle, FiExternalLink, FiRotateCcw, FiType } from 'react-icons/fi';
@@ -16,12 +19,13 @@ import { createQrReader, drawRegion } from '../lib/qrReader';
 import CameraScreen from './CameraScreen';
 import { pickCandidates, prepareImage, recognizeText } from '../lib/passwordOcr';
 import { currentT, useT } from '../i18n';
+import { cropForAi, readPasswordWithAi } from '../lib/passwordAi';
 
 type Phase =
   | { kind: 'camera' }
   | { kind: 'qr'; text: string }
   | { kind: 'reading'; image: string }
-  | { kind: 'result'; image: string; candidates: string[] };
+  | { kind: 'result'; image: string; candidates: string[]; ai: boolean };
 
 
 const isLmsUrl = (text: string) => {
@@ -141,11 +145,18 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
       : visibleRegion(video, digitalRef.current);
     const canvas = prepareImage(video, crop);
     const image = canvas.toDataURL('image/png');
+    // AI（Gemini）に送る画像（カラーのまま）。カメラを止める前に切り出す
+    const aiImage = cropForAi(video, crop);
     stopCamera();
     setPhase({ kind: 'reading', image });
+    // AI と端末の中の文字認識を同時に始める。AI で読めればその候補、だめなら端末の中の文字認識の候補を出す
+    const local = recognizeText(canvas).then(pickCandidates);
+    local.catch(() => {});
     try {
-      const candidates = pickCandidates(await recognizeText(canvas));
-      setPhase({ kind: 'result', image, candidates });
+      const ai = await readPasswordWithAi(aiImage);
+      const usedAi = !!ai?.length;
+      const candidates = usedAi ? ai! : await local;
+      setPhase({ kind: 'result', image, candidates, ai: usedAi });
       setManual(candidates[0] ?? '');
     } catch {
       setError(t.scan.ocrNotReady);
@@ -212,6 +223,8 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
                   </button>
                 ))}
               </div>
+              {/* 写真を外に送ったことが分かるように */}
+              {phase.ai && <p className="mt-1.5 text-[11px] text-fg-subtle">{t.scan.aiNote}</p>}
             </div>
           ) : (
             <p className="text-sm text-fg-muted">{t.scan.noText}</p>

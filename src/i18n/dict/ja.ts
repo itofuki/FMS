@@ -78,6 +78,7 @@ export const ja = {
     fixPlaceholder: '直して入れる',
     use: '入れる',
     retake: '撮り直す',
+    aiNote: 'Google の AI（Gemini）で読み取りました。写真は保存しません。',
   },
   /** 出席の欄（時間割の行の中・出席の画面） */
   attend: {
