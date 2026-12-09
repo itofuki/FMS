@@ -9,9 +9,9 @@ import type { Lang } from '../i18n/lang';
 
 export { breakOn, type SchoolBreak };
 
-/** 自分に関係する休み（期間が from〜to に重なるもの） */
-export async function fetchSchoolBreaks(userId: string, from: string, to: string): Promise<SchoolBreak[]> {
-  const { data, error } = await supabase.rpc('get_school_breaks', { p_user_id: userId, p_from: from, p_to: to });
+/** 自分に関係する休み（期間が from〜to に重なるもの）。名前とメモは lang の訳（なければ日本語） */
+export async function fetchSchoolBreaks(userId: string, from: string, to: string, lang: Lang = 'ja'): Promise<SchoolBreak[]> {
+  const { data, error } = await supabase.rpc('get_school_breaks', { p_user_id: userId, p_from: from, p_to: to, p_lang: lang });
   if (error) {
     console.error('休みの取得に失敗:', error);
     return [];

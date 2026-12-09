@@ -46,7 +46,7 @@ type ExtraRow = {
 };
 /** periods: 対象の時限（コースの既定値と同じボタンで選ぶ）。times・rooms: 時限ごとの時刻・教室（いつもの値が入っていて、そこから変える） */
 /** id・source: 編集中の登録とその保存先（新しく登録するときは空）。name: 臨時授業の名前 */
-type Draft = { id?: number; source?: 'exception' | 'extra'; name: string; courseId: string; courseCode: string; date: string; periods: number[]; times: Record<number, { start: string; end: string }>; rooms: Record<number, string>; note: string };
+type Draft = { id?: number; source?: 'exception' | 'extra'; name: string; courseId: string; courseCode: string; date: string; periods: number[]; times: Record<number, { start: string; end: string }>; rooms: Record<number, string>; note: string; nameEn: string; noteEn: string };
 
 const KIND_LABEL: Record<Kind, string> = { change: '変更', cancel: '休講', extra: '補講' };
 const KIND_CLASS: Record<Kind, string> = {
@@ -70,7 +70,7 @@ const monthLabel = (ymd: string) => `${Number(ymd.slice(0, 4))}年${Number(ymd.s
 /** 授業の選択肢のうち「LMS にない授業（臨時授業）」 */
 const TEMP = 'temp';
 const TEMP_CLASS = 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/40';
-const emptyDraft = (): Draft => ({ name: '', courseId: '', courseCode: '', date: '', periods: [], times: {}, rooms: {}, note: '' });
+const emptyDraft = (): Draft => ({ name: '', courseId: '', courseCode: '', date: '', periods: [], times: {}, rooms: {}, note: '', nameEn: '', noteEn: '' });
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const hhmm = (t: { h: number; m: number }) => `${pad(t.h)}:${pad(t.m)}`;
@@ -109,7 +109,9 @@ function offDayOf(usual: Usual | null, date: string): boolean {
 /** 休み（長期休み・休校日）。course_code が null なら全コース */
 type BreakRow = { id: number; name: string; course_code: string | null; start_date: string; end_date: string; note: string | null };
 /** 休みの入力（start〜end。1 日だけなら同じ日） */
-type BreakDraft = { id?: number; name: string; courseCode: string; start: string; end: string; note: string };
+type BreakDraft = { id?: number; name: string; courseCode: string; start: string; end: string; note: string; nameEn: string; noteEn: string };
+/** 英語の訳（class_event_translations。訳がなければ、英語の画面にも日本語が出る） */
+type Translation = { name: string; note: string };
 
 /** 一覧の 1 件（休み・授業の変更・臨時授業） */
 type ListItem = { type: 'break'; date: string; row: BreakRow } | { type: 'ex'; date: string; row: Row } | { type: 'temp'; date: string; row: ExtraRow };
@@ -178,6 +180,8 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   const [breaks, setBreaks] = useState<BreakRow[]>([]);
   const [breakDraft, setBreakDraft] = useState<BreakDraft | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
+  // 登録済みの予定の英語の訳（id → 訳）
+  const [translations, setTranslations] = useState<Record<number, Translation>>({});
   const today = toYmd(nowInJst());
 
   /** その日に、いつもの授業がないか（いつもの曜日でない日・休みの日） */
@@ -212,6 +216,13 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       loadBreaks(),
     ]);
     setBreaks(b);
+    // 英語の訳（今出している予定の分だけ）
+    const ids = [...(r.data ?? []), ...(x.data ?? []), ...b].map((e) => (e as { id: number }).id);
+    if (ids.length) {
+      const { data: tr, error: trError } = await supabase.from('class_event_translations').select('event_id, name, note').eq('lang', 'en').in('event_id', ids);
+      if (trError) toast.error(`英語の訳を読めませんでした: ${dbErrorText(trError)}`);
+      setTranslations(Object.fromEntries((tr ?? []).map((t) => [t.event_id as number, { name: (t.name as string | null) ?? '', note: (t.note as string | null) ?? '' }])));
+    } else setTranslations({});
     if (x.error) toast.error(`臨時授業を読めませんでした: ${dbErrorText(x.error)}`);
     setExtraRows((x.data ?? []) as ExtraRow[]);
     if (c.error) toast.error(`コースの一覧を読めませんでした: ${dbErrorText(c.error)}`);
@@ -289,6 +300,16 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, usual, plan]);
 
+  /** 英語の訳を保存する（どちらも空なら消す）。失敗しても日本語の登録はそのまま（英語の画面に日本語が出るだけ） */
+  const saveTranslation = async (eventId: number, nameEn: string, noteEn: string) => {
+    const name = nameEn.trim();
+    const note = noteEn.trim();
+    const { error } = name || note
+      ? await supabase.from('class_event_translations').upsert({ event_id: eventId, lang: 'en', name: name || null, note: note || null })
+      : await supabase.from('class_event_translations').delete().eq('event_id', eventId).eq('lang', 'en');
+    if (error) toast.error(`英語の訳を保存できませんでした: ${dbErrorText(error)}`);
+  };
+
   /** 臨時授業（LMS にない授業）を、授業なしの補講として保存する。授業の変更から切り替えて編集したときは、その登録を書き換える */
   const saveTemp = async (d: Draft) => {
     // 時刻: 本来の時刻と違うところだけ。教室: 入れた時限だけ（臨時授業にはいつもの教室がない）
@@ -314,9 +335,10 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     };
     setSaving(true);
     // 授業の変更から臨時授業に切り替えて編集したときも、同じ登録を書き換える（同じ表なので）
-    const { error } = d.id != null
-      ? await supabase.from('class_events').update(row).eq('id', d.id)
-      : await supabase.from('class_events').insert(row);
+    const { data: saved, error } = d.id != null
+      ? await supabase.from('class_events').update(row).eq('id', d.id).select('id').single()
+      : await supabase.from('class_events').insert(row).select('id').single();
+    if (!error && saved) await saveTranslation(saved.id as number, d.nameEn, d.noteEn);
     setSaving(false);
     if (error) {
       toast.error(`登録できませんでした: ${dbErrorText(error)}`);
@@ -377,9 +399,11 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     };
     // 臨時授業から切り替えたときは、その登録を書き換える（同じ授業・日の登録があれば、そちらを書き換えて臨時授業を消す）
     const target = existing?.id ?? fromTemp;
-    const { error } = target != null
-      ? await supabase.from('class_events').update(row).eq('id', target)
-      : await supabase.from('class_events').insert(row);
+    const { data: saved, error } = target != null
+      ? await supabase.from('class_events').update(row).eq('id', target).select('id').single()
+      : await supabase.from('class_events').insert(row).select('id').single();
+    // 授業の変更の名前は LMS の授業名なので、訳はメモだけ
+    if (!error && saved) await saveTranslation(saved.id as number, '', draft.noteEn);
     setSaving(false);
     if (error) {
       toast.error(`登録できませんでした: ${dbErrorText(error)}`);
@@ -472,6 +496,8 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       // 時限ごとの教室 > 以前の形（変更全体の教室）> いつもの教室
       rooms: Object.fromEntries(periods.map((p) => [p, r.period_times?.[String(p)]?.room || r.classroom || usualRoomOf(u, p)])),
       note: r.note ?? '',
+      nameEn: '',
+      noteEn: translations[r.id]?.note ?? '',
     });
     requestAnimationFrame(() => document.getElementById('ex-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
@@ -495,6 +521,8 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       })),
       rooms: Object.fromEntries(periods.map((p) => [p, r.period_times?.[String(p)]?.room || r.classroom || ''])),
       note: r.note ?? '',
+      nameEn: translations[r.id]?.name ?? '',
+      noteEn: translations[r.id]?.note ?? '',
     });
     requestAnimationFrame(() => document.getElementById('ex-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
@@ -524,7 +552,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
 
   const startEditBreak = (b: BreakRow) => {
     setDraft(null);
-    setBreakDraft({ id: b.id, name: b.name, courseCode: b.course_code ?? '', start: b.start_date, end: b.end_date, note: b.note ?? '' });
+    setBreakDraft({ id: b.id, name: b.name, courseCode: b.course_code ?? '', start: b.start_date, end: b.end_date, note: b.note ?? '', nameEn: translations[b.id]?.name ?? '', noteEn: translations[b.id]?.note ?? '' });
     requestAnimationFrame(() => document.getElementById('ex-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
 
@@ -539,9 +567,10 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       note: breakDraft.note.trim() || null,
     };
     setSaving(true);
-    const { error } = breakDraft.id != null
-      ? await supabase.from('class_events').update(row).eq('id', breakDraft.id)
-      : await supabase.from('class_events').insert(row);
+    const { data: saved, error } = breakDraft.id != null
+      ? await supabase.from('class_events').update(row).eq('id', breakDraft.id).select('id').single()
+      : await supabase.from('class_events').insert(row).select('id').single();
+    if (!error && saved) await saveTranslation(saved.id as number, breakDraft.nameEn, breakDraft.noteEn);
     setSaving(false);
     if (error) {
       toast.error(`保存できませんでした: ${dbErrorText(error)}`);
@@ -569,7 +598,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   const changeMode = (next: Mode) => {
     if (next === mode) return;
     if (next === 'break') {
-      setBreakDraft({ name: '', courseCode: draft?.courseCode ?? '', start: draft?.date || today, end: draft?.date || today, note: '' });
+      setBreakDraft({ name: '', courseCode: draft?.courseCode ?? '', start: draft?.date || today, end: draft?.date || today, note: '', nameEn: '', noteEn: '' });
       setDraft(null);
       return;
     }
@@ -738,6 +767,10 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                   <label htmlFor="sb-name" className="block text-sm font-semibold text-fg mb-1">名前</label>
                   <input id="sb-name" value={breakDraft.name} maxLength={50} onChange={(e) => setBreakDraft({ ...breakDraft, name: e.target.value })} placeholder="例: 冬休み" className={`${inputClass} w-full`} />
                 </div>
+                <div className="flex-1 min-w-48">
+                  <label htmlFor="sb-name-en" className="block text-sm font-semibold text-fg mb-1">名前（英語・任意）</label>
+                  <input id="sb-name-en" lang="en" value={breakDraft.nameEn} maxLength={50} onChange={(e) => setBreakDraft({ ...breakDraft, nameEn: e.target.value })} placeholder="例: Winter break" className={`${inputClass} w-full`} />
+                </div>
                 <div>
                   <label htmlFor="sb-target" className="block text-sm font-semibold text-fg mb-1">対象</label>
                   <select id="sb-target" value={breakDraft.courseCode} onChange={(e) => setBreakDraft({ ...breakDraft, courseCode: e.target.value })} className={inputClass}>
@@ -765,6 +798,11 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                 <label htmlFor="sb-note" className="block text-sm font-semibold text-fg mb-1">メモ（任意）</label>
                 <input id="sb-note" value={breakDraft.note} maxLength={200} onChange={(e) => setBreakDraft({ ...breakDraft, note: e.target.value })} placeholder="例: 1/7（木）から授業再開" className={`${inputClass} w-full`} />
               </div>
+              <div>
+                <label htmlFor="sb-note-en" className="block text-sm font-semibold text-fg mb-1">メモ（英語・任意）</label>
+                <input id="sb-note-en" lang="en" value={breakDraft.noteEn} maxLength={200} onChange={(e) => setBreakDraft({ ...breakDraft, noteEn: e.target.value })} placeholder="例: Classes resume on Thu, Jan 7" className={`${inputClass} w-full`} />
+                <p className="mt-1 text-xs text-fg-subtle">英語の画面で出ます。入れなければ、英語の画面にも日本語が出ます。</p>
+              </div>
               {breakProblem && <p role="alert" className="text-xs text-down font-semibold">{breakProblem}</p>}
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setBreakDraft(null)} className="h-9 px-4 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-sm font-bold">やめる</span></button>
@@ -791,6 +829,8 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
             <div>
               <label htmlFor="ex-name" className="block text-sm font-semibold text-fg mb-1">授業名</label>
               <input id="ex-name" value={draft.name} maxLength={100} onChange={(e) => changeDraft({ name: e.target.value })} placeholder="例: 臨時ゼミ" className={`${inputClass} w-full max-w-md`} />
+              <label htmlFor="ex-name-en" className="block mt-3 text-sm font-semibold text-fg mb-1">授業名（英語・任意）</label>
+              <input id="ex-name-en" lang="en" value={draft.nameEn} maxLength={100} onChange={(e) => changeDraft({ nameEn: e.target.value })} placeholder="例: Special seminar" className={`${inputClass} w-full max-w-md`} />
               <p className="mt-1 text-xs text-fg-subtle">対象の学生の時間割・授業前の通知・カレンダー連携に「臨時」として出ます。</p>
             </div>
           )}
@@ -901,6 +941,11 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
               <div>
                 <label htmlFor="ex-note" className="block text-sm font-semibold text-fg mb-1">メモ（任意。時間割に出ます）</label>
                 <input id="ex-note" value={draft.note} maxLength={200} onChange={(e) => changeDraft({ note: e.target.value })} placeholder="例: 第5回の振替" className={`${inputClass} w-full`} />
+              </div>
+              <div>
+                <label htmlFor="ex-note-en" className="block text-sm font-semibold text-fg mb-1">メモ（英語・任意）</label>
+                <input id="ex-note-en" lang="en" value={draft.noteEn} maxLength={200} onChange={(e) => changeDraft({ noteEn: e.target.value })} placeholder="例: Make-up for class 5" className={`${inputClass} w-full`} />
+                <p className="mt-1 text-xs text-fg-subtle">英語の画面で出ます。入れなければ、英語の画面にも日本語が出ます。</p>
               </div>
             </>
           )}

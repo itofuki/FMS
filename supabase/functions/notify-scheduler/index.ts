@@ -7,6 +7,7 @@ import {
   classUrl, dueClasses, formatRemaining, isDeadlineReminderDue, isNearAnyClassStart, toJst,
 } from "../_shared/reminders.ts";
 import { applyExceptionsForDate, type ClassException, type SchoolBreak } from "../_shared/exceptions.ts";
+import { localeUrl, messages, type Lang } from "../_shared/messages.ts";
 
 const schedulerSecret = Deno.env.get("NOTIFY_SCHEDULER_SECRET");
 
@@ -54,12 +55,16 @@ async function runDeadlineReminders(supabase: SupabaseClient, now: Date) {
     // 設定時間を ref に含める（設定を変えたら新しい設定で1回通知される）
     if (!(await claim(supabase, d.user_id, "deadline", `${d.uid}:${d.deadline}:${hours}`))) continue;
 
-    await sendToUser(supabase, d.user_id, {
-      title: `締切まで${formatRemaining(deadlineMs - now.getTime())}`,
-      body: `「${d.title}」が未完了です。提出済みの場合はFMSを開くと更新されます。`,
-      url: d.url || "/mypage?tab=assignments",
-      tag: `deadline:${d.uid}`,
-      actions: [{ action: "open", title: "開く" }, { action: "dismiss", title: "閉じる" }],
+    // 文言は端末ごとの言語で作る
+    await sendToUser(supabase, d.user_id, ({ lang }) => {
+      const t = messages(lang);
+      return {
+        title: t.deadlineTitle(formatRemaining(deadlineMs - now.getTime(), lang)),
+        body: t.deadlineBody(d.title),
+        url: d.url || localeUrl(lang, "/mypage?tab=assignments"),
+        tag: `deadline:${d.uid}`,
+        actions: [{ action: "open", title: t.open }, { action: "dismiss", title: t.close }],
+      };
     });
     sent++;
   }
@@ -111,38 +116,56 @@ async function runClassReminders(supabase: SupabaseClient, now: Date) {
       console.error(`時間割の取得に失敗 (${user_id}):`, ttError);
       continue;
     }
-    // 今日のイレギュラーな授業回（休講・変更・補講）を当てはめてから、開始前の授業を探す
-    const { data: exceptions, error: exListError } = await supabase.rpc("get_class_exceptions", { p_user_id: user_id, p_from: today, p_to: today });
-    if (exListError) console.error(`イレギュラーな授業回の取得に失敗 (${user_id}):`, exListError);
-    // 休み（長期休み・休校日）の日は、いつもの授業を知らせない（補講・臨時授業は知らせる）
-    const { data: breaks, error: breakError } = await supabase.rpc("get_school_breaks", { p_user_id: user_id, p_from: today, p_to: today });
-    if (breakError) console.error(`休みの取得に失敗 (${user_id}):`, breakError);
-    const todayRows = applyExceptionsForDate(
-      (timetable as TimetableRow[] | null) ?? [], (exceptions as ClassException[] | null) ?? [], today,
-      (breaks as SchoolBreak[] | null) ?? [],
-    ) as TimetableRow[];
+    // 今日のイレギュラーな授業回（休講・変更・補講）を当てはめてから、開始前の授業を探す。
+    // 休み（長期休み・休校日）の日は、いつもの授業を知らせない（補講・臨時授業は知らせる）。
+    // 臨時授業の名前は言語ごとに訳があるので、言語ごとに読む（英語は、英語の端末に送るときだけ読む）
+    const rowsByLang = new Map<Lang, Promise<TimetableRow[]>>();
+    const rowsFor = (lang: Lang) => {
+      if (!rowsByLang.has(lang)) {
+        rowsByLang.set(lang, (async () => {
+          const { data: exceptions, error: exListError } = await supabase.rpc("get_class_exceptions", { p_user_id: user_id, p_from: today, p_to: today, p_lang: lang });
+          if (exListError) console.error(`イレギュラーな授業回の取得に失敗 (${user_id}):`, exListError);
+          const { data: breaks, error: breakError } = await supabase.rpc("get_school_breaks", { p_user_id: user_id, p_from: today, p_to: today, p_lang: lang });
+          if (breakError) console.error(`休みの取得に失敗 (${user_id}):`, breakError);
+          return applyExceptionsForDate(
+            (timetable as TimetableRow[] | null) ?? [], (exceptions as ClassException[] | null) ?? [], today,
+            (breaks as SchoolBreak[] | null) ?? [],
+          ) as TimetableRow[];
+        })());
+      }
+      return rowsByLang.get(lang)!;
+    };
+    const todayRows = await rowsFor("ja");
     // 開始時刻は授業ごと（管理者が調整していればその時刻）
     for (const { row: subject, date, startLabel } of dueClasses(now, todayRows)) {
       if (!(await claim(supabase, user_id, "class", `${date}:${subject.period}`))) continue;
 
-      await sendToUser(supabase, user_id, {
-        title: `まもなく${subject.period}限「${subject.name}」`,
-        body: `${startLabel} 開始${subject.classroom ? `（${subject.classroom}）` : ""}。押すと FMS の時間割が開き、パスワードか QR コードで出席できます。`,
-        // 本文を押したとき（iPhone は通知にボタンがないので必ずこちら）: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
-        // 臨時授業（id が負の数）は LMS にないので、出席ページのリンクは付けない
-        url: "/mypage?" + new URLSearchParams({
-          tab: "timetable", attend: "1", name: subject.name, period: String(subject.period),
-          start: startLabel, room: subject.classroom ?? "", link: subject.id > 0 ? classUrl(subject.id, subject.attendance_id) : "",
-        }).toString(),
-        tag: `class:${date}:${subject.period}`,
-        // 通知の上で出席のしかたを選ぶ（ボタンは対応する端末だけ）
-        actions: subject.id > 0
-          ? [{ action: "attend", title: "出席ページ" }, { action: "qr", title: "QR を読み取る" }]
-          : [{ action: "qr", title: "QR を読み取る" }],
-        actionUrls: {
-          ...(subject.id > 0 ? { attend: classUrl(subject.id, subject.attendance_id) } : {}),
-          qr: "/mypage?tab=timetable&scan=1",
-        },
+      // QR を読み取るボタンはスマホだけ（パソコンのカメラで QR は読まないため）
+      await sendToUser(supabase, user_id, async ({ lang, mobile }) => {
+        const t = messages(lang);
+        // 臨時授業の名前は、その言語の訳（なければ日本語）。LMS の授業は LMS の名前のまま
+        const name = lang === "ja" ? subject.name
+          : (await rowsFor(lang)).find((r) => r.id === subject.id && r.period === subject.period)?.name ?? subject.name;
+        return {
+          title: t.classTitle(subject.period, name),
+          body: t.classBody(startLabel, subject.classroom),
+          // 本文を押したとき（iPhone は通知にボタンがないので必ずこちら）: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
+          // 臨時授業（id が負の数）は LMS にないので、出席ページのリンクは付けない
+          url: localeUrl(lang, "/mypage?" + new URLSearchParams({
+            tab: "timetable", attend: "1", name, period: String(subject.period),
+            start: startLabel, room: subject.classroom ?? "", link: subject.id > 0 ? classUrl(subject.id, subject.attendance_id) : "",
+          }).toString()),
+          tag: `class:${date}:${subject.period}`,
+          // 通知の上で出席のしかたを選ぶ（ボタンは対応する端末だけ）
+          actions: [
+            ...(subject.id > 0 ? [{ action: "attend", title: t.attendPage }] : []),
+            ...(mobile ? [{ action: "qr", title: t.scanQr }] : []),
+          ],
+          actionUrls: {
+            ...(subject.id > 0 ? { attend: classUrl(subject.id, subject.attendance_id) } : {}),
+            ...(mobile ? { qr: localeUrl(lang, "/mypage?tab=timetable&scan=1") } : {}),
+          },
+        };
       });
       sent++;
     }

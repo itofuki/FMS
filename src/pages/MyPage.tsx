@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { useSearchParams } from "react-router-dom";
-import { useLocaleNavigate, useT } from "../i18n";
+import { useLang, useLocaleNavigate, useT } from "../i18n";
 import { useSidebar, type ChapterLink } from "../contexts/SidebarContext";
 import { useScheduledReloader } from "../hooks/useScheduledReloader";
 import { TimetableContainer, type Day, type Subject } from '../components/Timetable';
@@ -63,6 +63,7 @@ export default function MyPage() {
   // （並び順も root が決める。切り替えられない項目は元の位置のまま、設定はいちばん下）
   const { isVisible, rank, map: menuVisibility, isLoaded: menuLoaded } = useMenuVisibility();
   const t = useT();
+  const lang = useLang();
   const myPageChapters: ChapterLink[] = useMemo(() => MENU_IDS.map(id => ({ id, label: t.menu[id] })), [t]);
   const chapters = useMemo(() => {
     const toggleable = new Set<string>(TOGGLEABLE_MENUS.map(m => m.id));
@@ -195,8 +196,8 @@ export default function MyPage() {
       const [timetableRes, profileRes, exceptions, breaks] = await Promise.all([
         supabase.rpc('get_effective_timetable', { p_user_id: user.id }),
         supabase.from('profiles').select('class_start_action').eq('user_id', user.id).maybeSingle(),
-        fetchClassExceptions(user.id, toYmd(monday), toYmd(until)),
-        fetchSchoolBreaks(user.id, toYmd(monday), toYmd(until)),
+        fetchClassExceptions(user.id, toYmd(monday), toYmd(until), lang),
+        fetchSchoolBreaks(user.id, toYmd(monday), toYmd(until), lang),
       ]);
       setClassExceptions(exceptions);
       setSchoolBreaks(breaks);
@@ -240,7 +241,7 @@ export default function MyPage() {
       setLoading(false);
     };
     fetchUserTimetable();
-  }, [navigate, refreshKey]);
+  }, [navigate, refreshKey, lang]);
 
   // 「自動で開く」: 開いたままでも時間の経過で判定できるよう、30 秒ごとに見直す
   const [clockTick, setClockTick] = useState(0);

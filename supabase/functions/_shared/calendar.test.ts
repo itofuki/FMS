@@ -133,3 +133,26 @@ describe('buildCalendar（休み）', () => {
     expect(unfolded).toContain('DESCRIPTION:11/30 から授業再開');
   });
 });
+
+describe('buildCalendar（英語）', () => {
+  const ics = buildCalendar({
+    now: NOW,
+    classes: [{ id: 103, name: '英語コミュニケーション', wday: 'Tue', period: 3, classroom: '353', teacher: 'Smith', attendance_id: 9001 }],
+    deadlines: [{ uid: 'assign_1', title: 'Report', deadline: '2026-11-20T14:59:00Z', url: '' }],
+    breaks: [{ id: 7, name: 'Winter break', start_date: '2026-11-26', end_date: '2026-11-27', note: null }],
+    weeksBefore: 0,
+    weeksAfter: 1,
+    lang: 'en',
+  }).replace(/\r\n /g, '');
+
+  it('予定の名前と種類を英語にする（授業名は LMS の名前のまま）', () => {
+    expect(ics).toContain('SUMMARY:P3 英語コミュニケーション');
+    expect(ics).toContain('DESCRIPTION:Teacher: Smith');
+    expect(ics).toContain('CATEGORIES:Class');
+    expect(ics).toContain('SUMMARY:Due: Report');
+    expect(ics).toContain('CATEGORIES:Deadline');
+    expect(ics).toContain('SUMMARY:Winter break');
+    expect(ics).toContain('CATEGORIES:Break');
+    expect(ics).toContain('PRODID:-//FMS//Timetable and deadlines//EN');
+  });
+});

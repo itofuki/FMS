@@ -41,7 +41,7 @@ import {
   nowInJst, periodState, subjectTime, weekdayOf, currentPeriodLabel, mondayOf, toYmd,
 } from '../lib/schedule';
 import './Timetable.css';
-import { currentT, type Dict, formatMonthDayWeekday, formatShortMonthDay, useLang, useT, weekdayShort } from '../i18n';
+import { currentT, type Dict, formatMonthDayWeekday, formatShortMonthDay, useLang, useT, weekdayShort, type Lang } from '../i18n';
 
 export type Subject = {
   id: string;
@@ -872,8 +872,8 @@ function datesFromMonday(mon: string): Record<Day, string> {
 }
 
 /** ある週（mon〜fri）の授業の変更・臨時授業と休みを、まとめて読む（どの週の分か mon も返す） */
-async function fetchWeekEvents(userId: string, mon: string, fri: string) {
-  const [exceptions, breaks] = await Promise.all([fetchClassExceptions(userId, mon, fri), fetchSchoolBreaks(userId, mon, fri)]);
+async function fetchWeekEvents(userId: string, mon: string, fri: string, lang: Lang) {
+  const [exceptions, breaks] = await Promise.all([fetchClassExceptions(userId, mon, fri, lang), fetchSchoolBreaks(userId, mon, fri, lang)]);
   return { mon, exceptions, breaks };
 }
 
@@ -922,10 +922,10 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const weekQuery = useCallback((dates: Record<Day, string>) => ({
-    queryKey: ['weekEvents', dates.Mon, dates.Fri],
-    queryFn: () => fetchWeekEvents(user!.id, dates.Mon, dates.Fri),
+    queryKey: ['weekEvents', dates.Mon, dates.Fri, lang],
+    queryFn: () => fetchWeekEvents(user!.id, dates.Mon, dates.Fri, lang),
     staleTime: 5 * 60 * 1000,
-  }), [user]);
+  }), [user, lang]);
   const farWeek = useQuery({ ...weekQuery(shownDates), enabled: !covered && !!user, placeholderData: keepPreviousData });
   // 範囲より先を見ているときは、その次の週も先に読んでおく
   useEffect(() => {
