@@ -1,16 +1,28 @@
 // vite.config.ts
 
 import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from 'vite-plugin-pwa';
 
 // https://vite.dev/config/
-export default defineConfig({
+// isSsrBuild: ビルドのときにログイン画面の HTML を作るための build（scripts/prerender.mjs）。そのときは PWA の仕組みを作らない
+export default defineConfig(({ isSsrBuild }) => ({
+  // ビルド時に HTML を作るときは、使う部品をすべて 1 つにまとめる（CommonJS の部品を Node から読めるように）
+  ssr: { noExternal: true },
   plugins: [
     react(),
     tailwindcss(),
-    VitePWA({
+    // HTML を作るときは、通信しない仮の Supabase を使う（環境変数がなくても作れるように）
+    isSsrBuild && {
+      name: 'prerender-supabase',
+      enforce: 'pre' as const,
+      resolveId(id: string) {
+        return /(^|\/)supabaseClient$/.test(id) ? fileURLToPath(new URL('./src/lib/supabaseClient.prerender.ts', import.meta.url)) : null;
+      },
+    },
+    !isSsrBuild && VitePWA({
       strategies: 'injectManifest', // 🌟 自作の src/sw.ts を使う
       srcDir: 'src',
       filename: 'sw.ts',
@@ -56,4 +68,4 @@ export default defineConfig({
       }
     })
   ]
-});
+}));

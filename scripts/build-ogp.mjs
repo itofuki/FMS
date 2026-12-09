@@ -3,6 +3,7 @@
 //   - dist/og/ja.png・dist/og/en.png : 1200×630 の OGP 画像（satori で絵を描き、resvg で PNG にする）
 //   - dist/index.html               : 日本語のメタタグ（description・og:*・twitter:*）を入れる
 //   - dist/en/index.html            : 英語のメタタグを入れ、<html lang="en"> にしたもの（vercel.json で /en/… をここに向ける）
+//   - dist/404.html                 : 存在しない URL のとき、Vercel が 404 と一緒に返す（画面は App.tsx の NotFound。言語は URL で決まる）
 // リンクの表示を作るサービスの多くは JavaScript を動かさないので、タグは HTML に最初から書いておく。
 // 日本語の文字は、Google Fonts から使う文字だけを取って渡す（フォントを渡さないと日本語が出ない）。
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -168,4 +169,6 @@ await writeFile(
   new URL('en/index.html', DIST),
   html.replace('<html lang="ja">', '<html lang="en">').replace(MARK, metaTags('en').trimStart()),
 );
-console.log('OGP: dist/og/ja.png・dist/og/en.png・dist/en/index.html を作りました');
+// 404 のページ: 検索結果に出さない（noindex）。OGP のタグは入れない
+await writeFile(new URL('404.html', DIST), html.replace(MARK, '<meta name="robots" content="noindex" />'));
+console.log('OGP: dist/og/ja.png・dist/og/en.png・dist/en/index.html・dist/404.html を作りました');

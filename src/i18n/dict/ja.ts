@@ -977,6 +977,20 @@ export const ja = {
     willBeLabel: (label: string) => `「${label}」`,
     willBePost: 'として登録されます',
   },
+  /** ページごとの題名（タブに出る）と説明（検索結果に出る） */
+  meta: {
+    description: '時間割・LMS の課題・出席を、ひとつの画面で。授業の前の通知や、締切の確認もできる学生向けのアプリです。',
+    title: (page: string) => `${page} | FMS`,
+    login: 'ログイン',
+    mypage: 'マイページ',
+    notFound: 'ページが見つかりません',
+  },
+  /** 存在しない URL の画面 */
+  notFound: {
+    heading: 'ページが見つかりません',
+    body: 'URL が間違っているか、ページが移動した可能性があります。',
+    back: 'トップへ戻る',
+  },
   /** マイページのメニューの名前 */
   menu: {
     timetable: '時間割',

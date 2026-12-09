@@ -150,6 +150,7 @@ npm run dev     # 開発サーバー (http://localhost:5173)
 npm test        # ユニットテスト (Vitest)
 npm run lint    # ESLint（supabase/functions は Deno 向けのため対象外）
 npm run build   # 型チェック + 本番ビルド + OGP（dist/og/ja.png・en.png と英語の dist/en/index.html。scripts/build-ogp.mjs。Google Fonts から字を取るのでネットが要る）
+                # + ログイン画面の HTML を先に作る（トップ・/login の日本語・英語。scripts/prerender.mjs。マイページ用の中身のない HTML は dist/app.html）
 deno check supabase/functions/*/index.ts   # Edge Functions の型チェック（任意。CI でも実行）
 ```
 
