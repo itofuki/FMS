@@ -5,12 +5,12 @@ import { dbErrorText } from '../lib/dbError';
 import { supabase } from '../lib/supabaseClient';
 import ChapterFrame, { CENTER_PANEL, LIST_GROUP, LIST_GROUP_HEADING, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
 import AssignmentCalendar from './AssignmentCalendar';
-import { KIND_STYLE, kindOf } from '../lib/assignmentKind';
+import { KIND_STYLE, kindLabel, kindOf } from '../lib/assignmentKind';
 import { jstYmd } from '../lib/schedule';
 import { PageSkeleton } from './Skeleton';
 import { FiPlus, FiTrash2, FiInbox, FiTool, FiLink, FiEdit2, FiX, FiInfo, FiRefreshCw, FiPaperclip, FiPlay, FiExternalLink, FiMoreVertical, FiAlertTriangle, FiUpload, FiCheck, FiFilter, FiChevronDown } from 'react-icons/fi';
 import { format, formatDistanceToNowStrict } from 'date-fns';
-import { ja } from 'date-fns/locale';
+import { enUS, ja } from 'date-fns/locale';
 import { TextInput, Select, Button, Group, SimpleGrid, Menu, ActionIcon } from '@mantine/core';
 import { DatePickerInput, type DayProps } from '@mantine/dates';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -24,13 +24,14 @@ import { useLmsEvents } from '../hooks/useLmsEvents';
 import { useDbAssignments, useDbSubjects, useLmsStatuses } from '../hooks/useAssignmentSources';
 import { withLmsToken } from '../lib/lms';
 import { assignCmidFromUrl } from '../lib/assignSubmit';
-import { DEADLINE_RANGES, DEADLINE_RANGE_LABELS, inDeadlineRange, type DeadlineRange } from '../lib/assignments';
+import { DEADLINE_RANGES, deadlineRangeLabel, inDeadlineRange, type DeadlineRange } from '../lib/assignments';
 // 課題の提出の欄（開いたときだけ読み込む）
 const SubmitPanel = lazy(() => import('./SubmitPanel'));
 import {
-  getDeadlineStatus, mergeAssignments, groupAssignments, ASSIGNMENT_GROUP_LABELS, type AssignmentGroupKey,
+  getDeadlineStatus, mergeAssignments, groupAssignments, assignmentGroupLabel, type AssignmentGroupKey,
   type Assignment, type Subject, type LmsStatus, type UnifiedAssignment, type LmsEvent,
 } from '../lib/assignments';
+import { dictOf, formatDateTime as formatDateTimeIntl, formatMonthDayWeekday, useLang, useT, type Lang } from '../i18n';
 
 /** 課題の科目の「その他」（科目なしとして保存する） */
 const OTHER_SUBJECT = 'other';
@@ -47,22 +48,22 @@ type AssignmentPayload = {
 };
 
 // --- ヘルパー関数 ---
-const formatDateTime = (isoString: string) => {
+const formatDateTime = (isoString: string, lang: Lang = 'ja') => {
   if (!isoString) return '';
-  return format(new Date(isoString), "MM/dd HH:mm");
+  return lang === 'en' ? formatDateTimeIntl('en', isoString) : format(new Date(isoString), "MM/dd HH:mm");
 };
 const today = new Date();
 today.setHours(0, 0, 0, 0);
 
 
 // 残り時間のタグ（掲示板の「強く買いたい」タグの位置）
-const deadlineTag = (deadline: string) => {
+const deadlineTag = (deadline: string, lang: Lang) => {
   const remaining = new Date(deadline).getTime() - Date.now();
-  const { label } = getDeadlineStatus(deadline, false);
+  const { label } = getDeadlineStatus(deadline, false, new Date(), lang);
   const text = label.replace(/[()]/g, '');
   // 控えめな見た目（薄い背景＋色文字＋細い枠＋小さな点）。カードの縁にまたがって載せるので、
   // 背景には透けない色（*-soft / surface はいずれも不透明）を使う
-  if (remaining < 0) return { label: '期限切れ', className: 'bg-down-soft text-down border-down/50', dot: 'bg-down' };
+  if (remaining < 0) return { label: dictOf(lang).assignments.overdue, className: 'bg-down-soft text-down border-down/50', dot: 'bg-down' };
   if (remaining <= 24 * 60 * 60 * 1000) return { label: text, className: 'bg-down-soft text-down border-down/40', dot: 'bg-down' };
   if (remaining <= 3 * 24 * 60 * 60 * 1000) return { label: text, className: 'bg-warn-soft text-warn border-warn/40', dot: 'bg-warn' };
   return { label: text, className: 'bg-surface text-fg-muted border-line-strong', dot: 'bg-fg-subtle' };
@@ -115,6 +116,8 @@ const FILTER_STORAGE_KEY = 'fms_assignments_filter';
 
 const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
   const queryClient = useQueryClient();
+  const tr = useT();
+  const lang = useLang();
 
   // --- ローカルステート ---
   const [isAdminMode, setIsAdminMode] = useState(false);
@@ -211,7 +214,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     },
     onError: (error) => {
       console.error('Error saving assignment:', error);
-      toast.error(`課題の保存に失敗しました: ${dbErrorText(error)}`);
+      toast.error(tr.assignments.saveFailed(dbErrorText(error)));
     }
   });
 
@@ -230,7 +233,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     },
     onError: (error) => {
       console.error('Error deleting assignment:', error);
-      toast.error('課題の削除に失敗しました。');
+      toast.error(tr.assignments.deleteFailed);
     }
   });
 
@@ -281,7 +284,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     },
     onError: (error, _variables, context) => {
       console.error('Error updating LMS status:', error);
-      toast.error('ステータスの更新に失敗しました。');
+      toast.error(tr.assignments.statusFailed);
       if (context?.previous) queryClient.setQueryData(['lmsStatuses', currentUser?.id], context.previous);
     },
     onSettled: () => {
@@ -394,24 +397,24 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
       handleToggleDone(assignment.id, false, assignment.isLms);
       setLingering(prev => new Set(prev).add(key));
       lingerTimers.current.set(key, window.setTimeout(() => stopLingering(key), LINGER_MS));
-      toast.success(`「${title}」を完了にしました`, {
+      toast.success(tr.assignments.markedDone(title), {
         duration: 5000,
         action: {
-          label: '元に戻す',
+          label: tr.assignments.undo,
           onClick: () => { stopLingering(key); handleToggleDone(assignment.id, true, assignment.isLms); },
         },
       });
     } else {
       stopLingering(key);
       handleToggleDone(assignment.id, true, assignment.isLms);
-      toast(`「${title}」を未完了に戻しました`);
+      toast(tr.assignments.markedPending(title));
     }
   };
 
   // FMS から提出できたとき: 通知を出し、すぐ✓にする。1 秒ほどで欄を閉じ、完了チェックと同じく少し残してから完了へ移す
   const handleSubmitted = (assignment: UnifiedAssignment) => {
     const key = String(assignment.id);
-    toast.success(`「${assignment.name.replace(/[「」]|の提出期限/g, "")}」を提出しました`);
+    toast.success(tr.assignments.submitted(assignment.name.replace(/[「」]|の提出期限/g, "")));
     queryClient.setQueriesData<LmsEvent[]>({ queryKey: ['lmsEvents'] }, old =>
       old?.map(e => (e.uid === key ? { ...e, submissionStatus: 'submitted' } : e)));
     setLingering(prev => new Set(prev).add(key));
@@ -463,7 +466,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
 
   const handleDeleteAssignment = (id: number | string, isLms: boolean) => {
     if (isLms) return; 
-    if (!window.confirm("本当にこの課題を削除しますか？")) return;
+    if (!window.confirm(tr.assignments.confirmDelete)) return;
     deleteMutation.mutate(id as number);
   };
 
@@ -500,7 +503,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
   const summaryDone = deadlineFilter === 'done';
   const summaryKeys: AssignmentGroupKey[] = summaryDone ? ['done'] : SUMMARY_ORDER;
   const summaryTotal = summaryDone ? groupCounts.done : pendingTotal;
-  const summaryLabel = summaryDone ? '完了' : '未完了';
+  const summaryLabel = summaryDone ? tr.assignments.done : tr.assignments.pending;
   const summaryBar = (key: AssignmentGroupKey) => GROUP_STYLE[key].bar;
   // 絞り込んだ一覧（区切りはそのまま、範囲に入る課題だけ残す）
   const rangeCounts = Object.fromEntries(
@@ -512,10 +515,10 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
   const showForm = isFormOpen || editingId !== null;
   // LMS を最後に取得できた時刻（「2分前」のように表示。キャッシュ表示中はまだ取得していない）
   const lmsSyncedLabel = !lmsDataUpdatedAt || isLmsPlaceholder
-    ? (isFetchingLmsEvents ? '取得中…' : '未取得')
+    ? (isFetchingLmsEvents ? tr.assignments.fetching : tr.assignments.notFetched)
     : nowTick - lmsDataUpdatedAt < 60_000
-      ? 'たった今'
-      : formatDistanceToNowStrict(lmsDataUpdatedAt, { locale: ja, addSuffix: true });
+      ? tr.assignments.justNow
+      : formatDistanceToNowStrict(lmsDataUpdatedAt, { locale: lang === 'en' ? enUS : ja, addSuffix: true });
 
   /**
    * 課題1件（掲示板のコメントの構成をコンパクトにしたもの。アイコンは置かない）
@@ -530,12 +533,12 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     const isDone = assignment.done || isLingering;
     const canDelete = !assignment.isLms && (isOfficialMode || (assignment.classification === 'private' && assignment.user_id === currentUser?.id));
     // 科目が分からない（科目に「その他」を選んだ課題・時間割にないコースの課題など）ときは「その他」
-    const subjectName = assignment.subject_name || 'その他';
+    const subjectName = assignment.subject_name || tr.assignments.other;
     const title = cleanTitle(assignment.name);
     const hasAttachments = assignment.isLms && !!assignment.attachments?.length;
     // LMS の課題（ファイルで出すもの）なら、FMS から提出できる
     const submitCmid = assignment.isLms && !isAdminMode ? assignCmidFromUrl(assignment.url) : null;
-    const tag = isDone ? null : deadlineTag(assignment.deadline);
+    const tag = isDone ? null : deadlineTag(assignment.deadline, lang);
     const titleClass = `text-base font-bold leading-snug break-words ${isDone ? 'text-fg-subtle line-through' : 'text-fg'}`;
 
     // 左の丸いチェック（ToDo の定番の形）。見た目は 24px、押せる範囲は 44px 四方
@@ -547,8 +550,8 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
         onClick={() => handleCheck(assignment)}
         disabled={lockedDone}
         aria-pressed={isDone}
-        aria-label={lockedDone ? `${title}（LMS で提出済み）` : isDone ? `${title} を未完了に戻す` : `${title} を完了にする`}
-        title={lockedDone ? 'LMS で提出済み' : isDone ? '未完了に戻す' : '完了にする'}
+        aria-label={lockedDone ? tr.assignments.lmsSubmittedAria(title) : isDone ? tr.assignments.markPendingAria(title) : tr.assignments.markDoneAria(title)}
+        title={lockedDone ? tr.assignments.lmsSubmitted : isDone ? tr.assignments.markPending : tr.assignments.markDone}
         className="group/check flex-shrink-0 -m-2.5 p-2.5 rounded-full disabled:cursor-default"
       >
         {/* 押した瞬間: 緑に塗られて一度ふくらみ、チェックの線が描かれる */}
@@ -579,8 +582,8 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
         type="button"
         onClick={() => setOpenSubmitKey((k) => (k === key ? null : key))}
         aria-expanded={openSubmitKey === key}
-        aria-label={submitted ? `${title}（提出済み）の提出を確かめる・変更する` : `${title} を提出する`}
-        title={submitted ? '提出済み（押すと確認・変更）' : '提出する'}
+        aria-label={submitted ? tr.assignments.checkSubmissionAria(title) : tr.assignments.submitAria(title)}
+        title={submitted ? tr.assignments.submittedTitle : tr.assignments.submit}
         // 完了チェックと同じ大きさ（見た目 24px、押せる範囲 44px 四方）。文字は付けずアイコンだけ
         className="group/submit flex-shrink-0 -m-2.5 p-2.5 rounded-full"
       >
@@ -596,13 +599,13 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     const moreMenu = canDelete ? (
       <Menu position="bottom-end" withinPortal shadow="md" width={140}>
         <Menu.Target>
-          <ActionIcon variant="subtle" color="gray" size="lg" radius="xl" aria-label="その他の操作">
+          <ActionIcon variant="subtle" color="gray" size="lg" radius="xl" aria-label={tr.assignments.moreActions}>
             <FiMoreVertical size={16} />
           </ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
-          <Menu.Item leftSection={<FiEdit2 size={14} />} onClick={() => handleEditClick(assignment)}>編集</Menu.Item>
-          <Menu.Item color="red" leftSection={<FiTrash2 size={14} />} onClick={() => handleDeleteAssignment(assignment.id, assignment.isLms)}>削除</Menu.Item>
+          <Menu.Item leftSection={<FiEdit2 size={14} />} onClick={() => handleEditClick(assignment)}>{tr.assignments.edit}</Menu.Item>
+          <Menu.Item color="red" leftSection={<FiTrash2 size={14} />} onClick={() => handleDeleteAssignment(assignment.id, assignment.isLms)}>{tr.assignments.delete}</Menu.Item>
         </Menu.Dropdown>
       </Menu>
     ) : null;
@@ -632,11 +635,11 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
           {/* 1行目: 科目・種別・締切・残り時間 */}
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
             {/* 科目名の色で課題の種類（公式＝青緑、個人＝紫） */}
-            <span className={`font-semibold truncate max-w-[60%] ${KIND_STYLE[kindOf(assignment)].text}`} title={KIND_STYLE[kindOf(assignment)].label}>{subjectName}</span>
+            <span className={`font-semibold truncate max-w-[60%] ${KIND_STYLE[kindOf(assignment)].text}`} title={kindLabel(kindOf(assignment), lang)}>{subjectName}</span>
             {assignment.submissionStatus === 'draft' && (
-              <span className="text-xs px-1.5 rounded bg-accent-soft text-accent font-semibold">下書き</span>
+              <span className="text-xs px-1.5 rounded bg-accent-soft text-accent font-semibold">{tr.assignments.draft}</span>
             )}
-            <span className="text-fg-muted whitespace-nowrap">締切 {formatDateTime(assignment.deadline)}</span>
+            <span className="text-fg-muted whitespace-nowrap">{tr.assignments.deadline(formatDateTime(assignment.deadline, lang))}</span>
             {/* 残り時間は 1 行目の右端に */}
             {tag && (
               <span className={`ml-auto inline-flex items-center gap-1 h-5 px-2 rounded-full border text-xs font-bold whitespace-nowrap ${tag.className}`}>
@@ -657,7 +660,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
                 className={`min-w-0 inline-flex items-start gap-1.5 hover:text-link hover:underline ${titleClass}`}
               >
                 <span className="line-clamp-2">{title}</span>
-                <FiExternalLink size={14} className="mt-1.5 flex-shrink-0 text-fg-subtle" aria-label="新しいタブで開く" />
+                <FiExternalLink size={14} className="mt-1.5 flex-shrink-0 text-fg-subtle" aria-label={tr.assignments.newTab} />
               </a>
             ) : (
               <p className={`min-w-0 line-clamp-2 ${titleClass}`}>{title}</p>
@@ -693,7 +696,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
                       className={`${chip} disabled:opacity-60 ${isError ? 'border-down/40 bg-down-soft text-down' : 'border-line text-fg-muted hover:text-accent hover:border-accent/50'}`}
                     >
                       <FiPlay size={11} className={`flex-shrink-0 ${isLoading ? 'animate-pulse' : ''}`} />
-                      <span className="text-xs truncate">{isError ? '再生に失敗（再試行）' : isLoading ? '読み込み中...' : file.filename}</span>
+                      <span className="text-xs truncate">{isError ? tr.assignments.playFailed : isLoading ? tr.assignments.loading : file.filename}</span>
                     </button>
                   );
                 }
@@ -726,7 +729,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
               transition={{ duration: 0.22, ease: 'easeOut' }}
               className="overflow-hidden"
             >
-              <Suspense fallback={<p className="mt-3 text-sm text-fg-muted">読み込み中...</p>}>
+              <Suspense fallback={<p className="mt-3 text-sm text-fg-muted">{tr.assignments.loading}</p>}>
                 <SubmitPanel
                   cmid={submitCmid}
                   title={title}
@@ -748,26 +751,26 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
   const lmsNotice = isAdminMode ? null : !hasLmsSession ? (
     <NoticeBar
       tone="info"
-      title="LMSの課題はまだ表示されていません"
-      description="設定画面からLMSにログインすると、課題を自動で取得します。"
-      action={<LocaleLink to="/login?relogin=1" className={NOTICE_ACTION_CLASS.info}>LMSにログイン</LocaleLink>}
+      title={tr.assignments.noLmsTitle}
+      description={tr.assignments.noLmsBody}
+      action={<LocaleLink to="/login?relogin=1" className={NOTICE_ACTION_CLASS.info}>{tr.assignments.lmsLogin}</LocaleLink>}
     />
   ) : isLmsApiError ? (
     isTokenExpired ? (
       <NoticeBar
         tone="danger"
-        title="LMSのログイン有効期限が切れました"
-        description="表示中のLMSの課題は最新ではない可能性があります。"
-        action={<LocaleLink to="/login?relogin=1" className={NOTICE_ACTION_CLASS.danger}>再ログイン</LocaleLink>}
+        title={tr.assignments.expiredTitle}
+        description={tr.assignments.expiredBody}
+        action={<LocaleLink to="/login?relogin=1" className={NOTICE_ACTION_CLASS.danger}>{tr.assignments.relogin}</LocaleLink>}
       />
     ) : (
       <NoticeBar
         tone="danger"
-        title="LMSの課題を取得できませんでした"
-        description="通信状況を確認して、もう一度お試しください。"
+        title={tr.assignments.errorTitle}
+        description={tr.assignments.errorBody}
         action={
           <button type="button" onClick={handleForceRefreshLms} disabled={isFetchingLmsEvents} className={NOTICE_ACTION_CLASS.danger}>
-            {isFetchingLmsEvents ? '再試行中...' : '再試行'}
+            {isFetchingLmsEvents ? tr.assignments.retrying : tr.assignments.retry}
           </button>
         }
       />
@@ -783,8 +786,8 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
           type="button"
           onClick={handleForceRefreshLms}
           disabled={isFetchingLmsEvents}
-          title={isFetchingLmsEvents ? 'LMS同期中...' : 'LMSの提出状況を今すぐ更新'}
-          aria-label="LMSの提出状況を今すぐ更新"
+          title={isFetchingLmsEvents ? tr.assignments.syncing : tr.assignments.syncNow}
+          aria-label={tr.assignments.syncNow}
           className="relative w-9 h-9 rounded-full flex items-center justify-center text-fg-muted hover:text-accent hover:bg-surface-3 disabled:cursor-not-allowed transition-colors"
         >
           <FiRefreshCw size={17} className={isFetchingLmsEvents ? 'animate-spin' : ''} />
@@ -797,8 +800,8 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
           type="button"
           onClick={() => { setIsAdminMode(prev => !prev); resetForm(); }}
           aria-pressed={isAdminMode}
-          aria-label={isAdminMode ? '管理者モードを終了' : '管理者モード'}
-          title={isAdminMode ? '管理者モードを終了' : '管理者モード'}
+          aria-label={isAdminMode ? tr.assignments.exitAdmin : tr.assignments.admin}
+          title={isAdminMode ? tr.assignments.exitAdmin : tr.assignments.admin}
           className={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-md border text-sm font-bold transition-colors ${
             isAdminMode
               ? 'bg-amber-400 border-amber-400 text-slate-900 hover:bg-amber-300'
@@ -807,11 +810,11 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
         >
           <FiTool size={15} />
           {/* Mantine の CSS が button の文字指定を上書きするため、文字は span 側で指定する */}
-          <span className="hidden sm:inline text-sm font-bold">{isAdminMode ? '終了' : '管理者モード'}</span>
+          <span className="hidden sm:inline text-sm font-bold">{isAdminMode ? tr.assignments.exit : tr.assignments.admin}</span>
         </button>
       )}
       <Button onClick={() => openNewFormForView()} leftSection={<FiPlus size={16} />} radius="xl" className="!hidden md:!inline-flex">
-        {isOfficialMode ? '公式課題を追加' : '課題を追加'}
+        {isOfficialMode ? tr.assignments.addOfficial : tr.assignments.add}
       </Button>
     </>
   );
@@ -829,22 +832,22 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
 
   return (
     <ChapterFrame
-      title="課題"
+      title={tr.assignments.title}
       meta={isAdminMode
-        ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400 text-slate-900 text-xs font-bold whitespace-nowrap"><FiTool size={12} />管理者モード</span>
+        ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400 text-slate-900 text-xs font-bold whitespace-nowrap"><FiTool size={12} />{tr.assignments.admin}</span>
         : (
           <span>
-            未完了 <span className="font-bold text-fg">{pendingCount}</span>件
+            {tr.assignments.pendingPre}<span className="font-bold text-fg">{pendingCount}</span>{tr.assignments.pendingPost}
             {/* LMS の同期の状態（右上の更新ボタンと対になる）。一覧の量を減らさないよう、右の列ではなくここに出す */}
             <span className={`ml-2 text-xs ${isLmsApiError ? 'text-down font-semibold' : 'text-fg-subtle'}`}>
-              {!hasLmsSession ? 'LMS 未接続' : isLmsApiError ? 'LMS 同期エラー' : `LMS ${lmsSyncedLabel}`}
+              {!hasLmsSession ? tr.assignments.lmsNotConnected : isLmsApiError ? tr.assignments.lmsSyncError : tr.assignments.lmsSynced(lmsSyncedLabel)}
             </span>
           </span>
         )}
       actions={headerActions}
       tabs={[
-        { key: 'list', label: '一覧', active: view === 'list', onSelect: () => setView('list') },
-        { key: 'calendar', label: 'カレンダー', active: view === 'calendar', onSelect: () => setView('calendar') },
+        { key: 'list', label: tr.assignments.tabList, active: view === 'list', onSelect: () => setView('list') },
+        { key: 'calendar', label: tr.assignments.tabCalendar, active: view === 'calendar', onSelect: () => setView('calendar') },
       ]}
       bare
       notice={lmsNotice}
@@ -859,12 +862,12 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
             {/* 進み具合（掲示板の「みんなの評価」の割合バーのように、全体の状況をひと目で） */}
               <div className="px-4 sm:px-6 xl:px-5 py-5">
                 <div className="flex items-baseline justify-between gap-3 mb-3">
-                  <span className={SIDE_TITLE}>進み具合</span>
+                  <span className={SIDE_TITLE}>{tr.assignments.progress}</span>
                   <span className="text-sm text-fg-muted">
-                    {summaryLabel} <span className="text-2xl font-bold text-fg">{summaryTotal}</span>件
+                    {summaryLabel} <span className="text-2xl font-bold text-fg">{summaryTotal}</span>{tr.assignments.unit}
                   </span>
                 </div>
-                <div className="flex h-3 w-full overflow-hidden rounded-full bg-surface-3" role="img" aria-label={`${summaryLabel}${summaryTotal}件`}>
+                <div className="flex h-3 w-full overflow-hidden rounded-full bg-surface-3" role="img" aria-label={tr.assignments.countOf(summaryLabel, summaryTotal)}>
                   {summaryTotal > 0 && summaryKeys.map(key => {
                     const n = groupCounts[key];
                     return n > 0 ? <div key={key} className={`${summaryBar(key)} transition-[width] duration-500 ease-out`} style={{ width: `${(n / summaryTotal) * 100}%` }} /> : null;
@@ -875,7 +878,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
                   {summaryKeys.filter(key => groupCounts[key] > 0).map(key => (
                     <li key={key} className="inline-flex items-center gap-1.5">
                       <span className={`w-2.5 h-2.5 rounded-full ${summaryBar(key)}`} />
-                      {ASSIGNMENT_GROUP_LABELS[key]}
+                      {assignmentGroupLabel(key, lang)}
                       <span className="font-semibold text-fg">{groupCounts[key]}</span>
                     </li>
                   ))}
@@ -891,32 +894,32 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
         <div ref={formRef} className="p-4 sm:p-5 bg-surface-2 border-b border-line">
           <div className="flex items-center justify-between mb-2">
             <h3 className="font-bold text-sm text-fg flex items-center gap-2">
-              {editingId ? <><FiEdit2 className="text-accent" /> 課題を編集</> : <><FiPlus className="text-accent" /> {isOfficialMode ? '新しい[公式]課題' : '新しい個人課題'}</>}
+              {editingId ? <><FiEdit2 className="text-accent" /> {tr.assignments.editTitle}</> : <><FiPlus className="text-accent" /> {isOfficialMode ? tr.assignments.newOfficial : tr.assignments.newPrivate}</>}
             </h3>
-            <Button size="xs" variant="subtle" color="gray" onClick={resetForm} leftSection={<FiX />}>閉じる</Button>
+            <Button size="xs" variant="subtle" color="gray" onClick={resetForm} leftSection={<FiX />}>{tr.assignments.close}</Button>
           </div>
           <form onSubmit={handleAddOrUpdateAssignment} className="space-y-2">
-            <TextInput label="課題名" placeholder="例）中間レポート" value={newName} onChange={(e) => setNewName(e.currentTarget.value)} required />
+            <TextInput label={tr.assignments.name} placeholder={tr.assignments.namePlaceholder} value={newName} onChange={(e) => setNewName(e.currentTarget.value)} required />
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
               {/* 科目。授業に当てはまらない課題は「その他」（科目なしとして保存する）。最初は「その他」 */}
               <Select
-                label="科目"
-                data={[...subject.map(s => ({ value: s.id.toString(), label: s.name })), { value: OTHER_SUBJECT, label: 'その他' }]}
+                label={tr.assignments.subject}
+                data={[...subject.map(s => ({ value: s.id.toString(), label: s.name })), { value: OTHER_SUBJECT, label: tr.assignments.other }]}
                 value={newSubjectId ?? OTHER_SUBJECT}
                 onChange={(value) => setNewSubjectId(!value || value === OTHER_SUBJECT ? null : value)}
                 allowDeselect={false}
                 searchable
-                nothingFoundMessage="科目が見つかりません"
+                nothingFoundMessage={tr.assignments.noSubject}
               />
-              <TextInput label="URL（任意）" placeholder="https://example.com" value={newUrl} onChange={(e) => setNewUrl(e.currentTarget.value)} leftSection={<FiLink size={16} />} />
+              <TextInput label={tr.assignments.url} placeholder="https://example.com" value={newUrl} onChange={(e) => setNewUrl(e.currentTarget.value)} leftSection={<FiLink size={16} />} />
             </SimpleGrid>
             <Group grow>
-              <DatePickerInput label="期限日" placeholder="日付を選択" value={newDate} onChange={handleDateChange} locale="ja" valueFormat="YYYY/MM/DD" required firstDayOfWeek={0} getDayProps={getDayProps} />
-              <TextInput label="時刻（任意）" type="time" value={newTime} onChange={(e) => setNewTime(e.currentTarget.value)} />
+              <DatePickerInput label={tr.assignments.date} placeholder={tr.assignments.datePlaceholder} value={newDate} onChange={handleDateChange} locale={lang} valueFormat="YYYY/MM/DD" required firstDayOfWeek={0} getDayProps={getDayProps} />
+              <TextInput label={tr.assignments.time} type="time" value={newTime} onChange={(e) => setNewTime(e.currentTarget.value)} />
             </Group>
             <div className="flex justify-end pt-2">
               <Button type="submit" color="brand" leftSection={editingId ? <FiEdit2 size={16} /> : <FiPlus size={16} />}>
-                {editingId ? '更新を保存する' : (isOfficialMode ? '公式課題として追加' : '個人課題を追加')}
+                {editingId ? tr.assignments.saveEdit : (isOfficialMode ? tr.assignments.addAsOfficial : tr.assignments.addPrivate)}
               </Button>
             </div>
           </form>
@@ -929,16 +932,14 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
           <AssignmentCalendar items={unifiedAssignments} selected={calendarDay} onSelect={setCalendarDay} />
           {(() => {
             const dayItems = unifiedAssignments.filter(a => jstYmd(a.deadline) === calendarDay);
-            const [, m, d] = calendarDay.split('-').map(Number);
-            const wd = ['日', '月', '火', '水', '木', '金', '土'][new Date(`${calendarDay}T00:00:00`).getDay()];
             return (
               <section>
                 <h3 className="flex items-center gap-2 px-4 sm:px-5 py-3 border-b border-line text-base font-bold text-fg">
-                  {m}/{d}（{wd}）の締切
-                  <span className="text-sm font-normal text-fg-muted">{dayItems.length}件</span>
+                  {tr.assignments.dayDeadlines(formatMonthDayWeekday(lang, calendarDay))}
+                  <span className="text-sm font-normal text-fg-muted">{tr.assignments.count(dayItems.length)}</span>
                 </h3>
                 {dayItems.length === 0 ? (
-                  <p className="px-4 sm:px-5 py-10 text-center text-sm text-fg-muted">この日の締切はありません</p>
+                  <p className="px-4 sm:px-5 py-10 text-center text-sm text-fg-muted">{tr.assignments.noneThisDay}</p>
                 ) : (
                   <MotionConfig reducedMotion="user">
                     <ul className="flex flex-col">
@@ -956,22 +957,22 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
       {view === 'calendar' ? null : unifiedAssignments.length === 0 ? (
         <div className="text-center py-16 px-4">
           <FiInbox size={28} className="mx-auto text-fg-subtle mb-2" />
-          <p className="text-fg-muted text-sm">{isAdminMode ? '表示できる公式課題はありません' : '直近2週間の課題はありません 🎉'}</p>
+          <p className="text-fg-muted text-sm">{isAdminMode ? tr.assignments.noOfficial : tr.assignments.noneSoon}</p>
         </div>
       ) : (
         <>
         {/* 締切での絞り込み（よくある「並べ替え・絞り込み」のドロップダウン。ボタンにいまの選択を出す） */}
         <div className="flex items-center gap-2 px-4 sm:px-5 py-2 border-b border-line">
-          <span className="text-sm text-fg-muted tabular-nums">{rangeCounts[deadlineFilter]}件</span>
+          <span className="text-sm text-fg-muted tabular-nums">{tr.assignments.count(rangeCounts[deadlineFilter])}</span>
           <Menu position="bottom-end" withinPortal shadow="md" width={160}>
             <Menu.Target>
               <button
                 type="button"
-                aria-label={`締切で絞り込む（いまは${DEADLINE_RANGE_LABELS[deadlineFilter]}）`}
+                aria-label={tr.assignments.filterAria(deadlineRangeLabel(deadlineFilter, lang))}
                 className="ml-auto inline-flex items-center gap-1.5 h-8 pl-3 pr-2 rounded-md border border-line-strong bg-surface text-[13px] font-semibold text-fg hover:bg-surface-3 transition-colors"
               >
                 <FiFilter size={13} className="text-fg-muted" />
-                <span className="pill-text">{DEADLINE_RANGE_LABELS[deadlineFilter]}</span>
+                <span className="pill-text">{deadlineRangeLabel(deadlineFilter, lang)}</span>
                 <FiChevronDown size={14} className="text-fg-muted" />
               </button>
             </Menu.Target>
@@ -982,14 +983,14 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
                   onClick={() => setDeadlineFilter(r)}
                   rightSection={deadlineFilter === r ? <FiCheck size={14} className="text-accent" /> : null}
                 >
-                  <span className={deadlineFilter === r ? 'font-semibold' : ''}>{DEADLINE_RANGE_LABELS[r]}</span>
+                  <span className={deadlineFilter === r ? 'font-semibold' : ''}>{deadlineRangeLabel(r, lang)}</span>
                 </Menu.Item>
               ))}
             </Menu.Dropdown>
           </Menu>
         </div>
         {filteredGroups.length === 0 && (
-          <p className="text-center py-12 px-4 text-sm text-fg-muted">{DEADLINE_RANGE_LABELS[deadlineFilter]}の課題はありません</p>
+          <p className="text-center py-12 px-4 text-sm text-fg-muted">{tr.assignments.noneInRange(deadlineRangeLabel(deadlineFilter, lang))}</p>
         )}
         {filteredGroups.map(group => {
           // 絞り込んでいるときは、完了もたたまずに出す
@@ -1000,14 +1001,14 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
               <h3 className={LIST_GROUP_HEADING}>
                 <span className={`w-1 h-4 rounded-full ${GROUP_STYLE[group.key].bar}`} aria-hidden="true" />
                 {group.label}
-                <span className="text-sm font-normal text-fg-muted">{group.items.length}件</span>
+                <span className="text-sm font-normal text-fg-muted">{tr.assignments.count(group.items.length)}</span>
                 {group.key === 'done' && deadlineFilter !== 'done' && (
                   <button
                     type="button"
                     onClick={() => setShowDone(v => !v)}
                     className="ml-auto text-sm font-semibold text-link hover:underline"
                   >
-                    {collapsed ? '表示する' : '隠す'}
+                    {collapsed ? tr.assignments.show : tr.assignments.hide}
                   </button>
                 )}
               </h3>
@@ -1031,7 +1032,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
       <button
         type="button"
         onClick={() => openNewFormForView()}
-        aria-label={isOfficialMode ? '公式課題を追加' : '課題を追加'}
+        aria-label={isOfficialMode ? tr.assignments.addOfficial : tr.assignments.add}
         className="md:hidden fixed right-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 w-14 h-14 rounded-full bg-accent-solid hover:bg-accent-solid-hover text-on-accent shadow-lg flex items-center justify-center"
       >
         <FiPlus size={26} />

@@ -99,6 +99,8 @@ describe('getDeadlineStatus', () => {
   });
   it('それ以上は日数表示（切り上げ）', () => {
     expect(getDeadlineStatus(hoursFromNow(30), false, NOW).label).toBe('(あと 2 日)');
+    expect(getDeadlineStatus(hoursFromNow(30), false, NOW, 'en').label).toBe('(2 days left)');
+    expect(getDeadlineStatus(hoursFromNow(-1), false, NOW, 'en').label).toBe('(overdue)');
   });
 });
 

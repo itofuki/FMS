@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { FiX } from 'react-icons/fi';
 import { MdFlashlightOff, MdFlashlightOn } from 'react-icons/md';
 import type { useCameraZoom } from '../hooks/useCameraZoom';
+import { useT } from '../i18n';
 
 /** 読み取る場所の目印の大きさ（画面の幅の 72%・高さの 40%・300px のうち小さいもの） */
 const FRAME = 'min(72vw, 40vh, 300px)';
@@ -46,6 +47,7 @@ export default function CameraScreen({
   sheet?: ReactNode;
 }) {
   const camera = !sheet;
+  const t = useT();
   return createPortal(
     <div
       role="dialog"
@@ -96,7 +98,7 @@ export default function CameraScreen({
             ref={closeRef}
             type="button"
             onClick={onClose}
-            aria-label="閉じる"
+            aria-label={t.common.close}
             className="absolute right-2 w-11 h-11 rounded-full flex items-center justify-center hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
           >
             <FiX size={28} aria-hidden="true" />
@@ -115,7 +117,7 @@ export default function CameraScreen({
                   type="button"
                   onClick={zoom.toggleTorch}
                   aria-pressed={zoom.torch}
-                  aria-label={zoom.torch ? 'ライトを消す' : 'ライトを点ける'}
+                  aria-label={zoom.torch ? t.camera.torchOff : t.camera.torchOn}
                   className={`flex-shrink-0 w-14 h-14 rounded-full flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-white ${zoom.torch ? 'bg-white text-black' : 'bg-black/60 text-white hover:bg-black/75'}`}
                 >
                   {zoom.torch ? <MdFlashlightOn size={26} aria-hidden="true" /> : <MdFlashlightOff size={26} aria-hidden="true" />}

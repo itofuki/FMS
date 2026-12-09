@@ -21,6 +21,7 @@ import {
 import type { UnifiedAssignment } from '../lib/assignments';
 import type { AttendanceSummary } from '../lib/attendance';
 import { LIST_GROUP, LIST_GROUP_HEADING } from './ChapterFrame';
+import { currentT, formatDateTime, useLang, useT } from '../i18n';
 
 export type CourseInfo = { course_id: number; name: string; slot?: string; attendance?: AttendanceSummary };
 
@@ -42,18 +43,17 @@ async function openFile(file: CourseFile, token: string) {
     else window.location.href = url;
   } catch (e) {
     win?.close();
-    toast.error(`資料を開けませんでした: ${e instanceof Error ? e.message : String(e)}`);
+    toast.error(currentT().course.openFailed(e instanceof Error ? e.message : String(e)));
   }
 }
 
 const MOD_ICON: Record<string, typeof FiFile> = {
   resource: FiFile, folder: FiFolder, url: FiLink, page: FiFileText, assign: FiClipboard, forum: FiMessageSquare, quiz: FiHelpCircle,
 };
-const MOD_LABEL: Record<string, string> = {
-  resource: '資料', folder: 'フォルダ', url: 'リンク', page: 'ページ', assign: '課題', forum: 'フォーラム', quiz: '小テスト', attendance: '出欠',
-};
 
 function ModuleRow({ m, token }: { m: CourseModule; token: string }) {
+  const t = useT();
+  const MOD_LABEL: Record<string, string> = t.course.mod;
   const [open, setOpen] = useState(false);
   const [pageText, setPageText] = useState<string | null>(null);
   const Icon = MOD_ICON[m.modname] ?? FiFile;
@@ -83,7 +83,7 @@ function ModuleRow({ m, token }: { m: CourseModule; token: string }) {
           const html = await (await fetch(withLmsToken(index.fileurl, token))).text();
           setPageText(htmlToText(html));
         } catch {
-          setPageText('ページを読み込めませんでした。');
+          setPageText(t.course.pageFailed);
         }
       } else setPageText(desc);
     }
@@ -141,6 +141,8 @@ function ModuleRow({ m, token }: { m: CourseModule; token: string }) {
 export default function CourseDetail({ course, assignments, onBack }: { course: CourseInfo; assignments: UnifiedAssignment[]; onBack: () => void }) {
   const session = getLmsSession();
   const token = session?.token ?? '';
+  const t = useT();
+  const lang = useLang();
   const contents = useQuery({
     queryKey: ['courseContents', course.course_id],
     enabled: !!token,
@@ -166,28 +168,28 @@ export default function CourseDetail({ course, assignments, onBack }: { course: 
       {/* 見出し: 戻る・コース名・曜日時限・出席率 */}
       <div className="px-4 sm:px-5 pt-3 pb-4 border-b border-line">
         <button type="button" onClick={onBack} className="inline-flex items-center gap-1 -ml-1 px-1 py-1 rounded-md text-sm font-semibold text-link hover:bg-surface-3">
-          <FiArrowLeft size={15} aria-hidden="true" />コース一覧
+          <FiArrowLeft size={15} aria-hidden="true" />{t.course.back}
         </button>
         <h2 className="mt-1 text-lg font-extrabold text-fg leading-snug break-words">{course.name}</h2>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-fg-muted">
           {course.slot && <span className="inline-flex items-center h-5 px-1.5 rounded bg-accent-soft text-accent text-xs font-bold"><span className="pill-text">{course.slot}</span></span>}
           {course.attendance && course.attendance.percent !== null && (
-            <span className="inline-flex items-center gap-1"><FiCheckCircle size={12} className="text-up" aria-hidden="true" />出席率 {Math.round(course.attendance.percent)}%（{course.attendance.completed}/{course.attendance.total}回）</span>
+            <span className="inline-flex items-center gap-1"><FiCheckCircle size={12} className="text-up" aria-hidden="true" />{t.course.attendanceRate(Math.round(course.attendance.percent), course.attendance.completed, course.attendance.total)}</span>
           )}
         </div>
       </div>
 
-      {!token && <p className="px-5 py-8 text-center text-sm text-fg-muted">LMS にログインすると、コースの内容が見られます。</p>}
+      {!token && <p className="px-5 py-8 text-center text-sm text-fg-muted">{t.course.loginToSee}</p>}
 
       {/* このコースの課題 */}
       {pending.length > 0 && (
         <section className={LIST_GROUP}>
-          <h3 className={LIST_GROUP_HEADING}>課題<span className="text-sm font-normal text-fg-muted">{pending.length}件</span></h3>
+          <h3 className={LIST_GROUP_HEADING}>{t.course.assignments}<span className="text-sm font-normal text-fg-muted">{t.course.count(pending.length)}</span></h3>
           <ul className="divide-y divide-line">
             {pending.map((a) => (
               <li key={String(a.id)} className="px-4 sm:px-5 py-2.5">
                 <p className="text-[15px] font-medium text-fg">{a.name.replace(/の提出期限$/, '')}</p>
-                <p className="text-xs text-fg-muted">締切 {new Date(a.deadline).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>
+                <p className="text-xs text-fg-muted">{t.course.deadline(formatDateTime(lang, a.deadline))}</p>
               </li>
             ))}
           </ul>
@@ -197,11 +199,11 @@ export default function CourseDetail({ course, assignments, onBack }: { course: 
       {/* お知らせ */}
       {newsForum && (
         <section className={LIST_GROUP}>
-          <h3 className={LIST_GROUP_HEADING}><FiBell size={16} className="text-accent" aria-hidden="true" />お知らせ</h3>
+          <h3 className={LIST_GROUP_HEADING}><FiBell size={16} className="text-accent" aria-hidden="true" />{t.course.news}</h3>
           {discussions.isLoading ? (
-            <p className="px-5 py-4 text-sm text-fg-muted">読み込み中...</p>
+            <p className="px-5 py-4 text-sm text-fg-muted">{t.course.loading}</p>
           ) : (discussions.data ?? []).length === 0 ? (
-            <p className="px-5 py-4 text-sm text-fg-muted">お知らせはありません。</p>
+            <p className="px-5 py-4 text-sm text-fg-muted">{t.course.noNews}</p>
           ) : (
             <ul className="divide-y divide-line">
               {(discussions.data ?? []).map((p) => (
@@ -220,16 +222,16 @@ export default function CourseDetail({ course, assignments, onBack }: { course: 
 
       {/* コースの内容 */}
       {token && (contents.isLoading ? (
-        <p className="px-5 py-8 text-center text-sm text-fg-muted">コースの内容を読み込み中...</p>
+        <p className="px-5 py-8 text-center text-sm text-fg-muted">{t.course.contentLoading}</p>
       ) : contents.isError ? (
-        <p className="px-5 py-8 text-center text-sm text-down">コースの内容を読み込めませんでした。LMS に再ログインしてください。</p>
+        <p className="px-5 py-8 text-center text-sm text-down">{t.course.contentFailed}</p>
       ) : (
         sectionsWithItems.map((s) => {
           const summary = htmlToText(s.summary);
           const modules = s.modules.filter((m) => m.id !== newsForum?.id);
           return (
             <section key={s.id} className={LIST_GROUP}>
-              <h3 className={LIST_GROUP_HEADING}>{s.name || '全般'}</h3>
+              <h3 className={LIST_GROUP_HEADING}>{s.name || t.course.general}</h3>
               {summary && <p className="px-4 sm:px-5 pt-2.5 text-sm text-fg-muted whitespace-pre-wrap break-words">{summary}</p>}
               <ul className="divide-y divide-line">
                 {modules.map((m) => <ModuleRow key={m.id} m={m} token={token} />)}

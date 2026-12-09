@@ -15,6 +15,7 @@ import { submitAttendance, type AttendanceQr } from '../lib/attendanceMark';
 import { debugSubmit, isDebugAttend } from '../lib/debugAttend';
 import { addAttendLog } from '../lib/attendanceLog';
 import { useOpenAttendance, type AttendTarget } from '../hooks/useOpenAttendance';
+import { useT } from '../i18n';
 
 /** FMS から出席を入れた日（出欠ページごと）。同じ日に開き直しても「出席済み」と出す */
 const doneKey = (cmid: number) => `fms_attended_${cmid}`;
@@ -38,11 +39,14 @@ const writeDone = (cmid: number, sessid: number) => {
 // カメラで QR・黒板のパスワードを読む画面（開いたときだけ読み込む）
 const TextScanner = lazy(() => import('./TextScanner'));
 
-const LmsLink = ({ url }: { url: string }) => (
-  <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-link hover:underline">
-    出席ページを開く<FiExternalLink size={13} aria-hidden="true" />
-  </a>
-);
+function LmsLink({ url }: { url: string }) {
+  const t = useT();
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-link hover:underline">
+      {t.attend.openPage}<FiExternalLink size={13} aria-hidden="true" />
+    </a>
+  );
+}
 
 /**
  * 出席の入力。inline のときは時間割の行の中に 1 本の入力バーで出し、受け付けていないときは QR の読み取りだけ出す
@@ -54,6 +58,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
   qr?: AttendanceQr;
 }) {
   const token = getLmsSession()?.token ?? null;
+  const t = useT();
   const queryClient = useQueryClient();
   const open = useOpenAttendance(target, true);
   const [password, setPassword] = useState(qr?.password ?? '');
@@ -139,7 +144,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
   if (isOpen || showInline) {
     const canSend = (!form.needsPassword || password.trim() !== '') && (form.statuses.length === 0 || status !== '');
     const onSubmit = (e: React.FormEvent) => { e.preventDefault(); if (canSend && !sending) submit(); };
-    const otherSessionText = 'この QR コードは、この授業のいま受け付けている回のものではありません。';
+    const otherSessionText = t.attend.otherSession;
     // 時間割の行の中: 1 本の入力バー。受付中は点滅する点と色の付いた枠で表す（受付前は灰色の点・灰色の枠）。
     // 右端にカメラ（QR・パスワード）と「出席」を置く
     if (inline) {
@@ -147,7 +152,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
         <form onSubmit={onSubmit} className="mt-2">
           {form.statuses.length > 0 && (
             <fieldset className="mb-1.5 flex flex-wrap gap-1.5">
-              <legend className="sr-only">出欠</legend>
+              <legend className="sr-only">{t.attend.legend}</legend>
               {form.statuses.map((st) => (
                 <label key={st.id} className={`inline-flex items-center h-7 px-2.5 rounded-full border text-xs cursor-pointer ${status === st.id ? 'border-accent text-accent font-bold' : 'border-line-strong text-fg'}`}>
                   <input type="radio" name={`status-${target.cmid}`} value={st.id} checked={status === st.id} onChange={() => setStatus(st.id)} className="sr-only" />
@@ -157,7 +162,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
             </fieldset>
           )}
           <div
-            title={isOpen ? `出席受付中${open.data!.session.label ? ` ${open.data!.session.label}` : ''}` : '出席の受け付け前'}
+            title={isOpen ? `${t.attend.open}${open.data!.session.label ? ` ${open.data!.session.label}` : ''}` : t.attend.notOpenYet}
             // パスワードは半角 10 文字ほどなので、横幅いっぱいにはせず 10 文字とカメラのアイコンが入る幅にとどめる
             className={`flex items-center w-full max-w-[15.5rem] h-10 pl-3 pr-1 rounded-lg border-[1.5px] bg-surface transition-colors focus-within:ring-2 focus-within:ring-accent/30 ${error === 'password' ? 'border-down' : isOpen ? 'border-accent' : 'border-line-strong'}`}
           >
@@ -168,8 +173,8 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
             {form.needsPassword ? (
               <input
                 type="text"
-                aria-label={isOpen ? '出席パスワード（出席受付中）' : '出席パスワード（受け付け前）'}
-                placeholder="パスワード"
+                aria-label={isOpen ? t.attend.passwordOpen : t.attend.passwordNotOpen}
+                placeholder={t.attend.password}
                 autoComplete="off"
                 autoCapitalize="off"
                 autoCorrect="off"
@@ -181,10 +186,10 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
                 className="flex-1 min-w-0 h-full pl-2 border-0 bg-transparent text-fg text-base placeholder:text-fg-subtle !outline-none !ring-0 !shadow-none"
               />
             ) : (
-              <span className="flex-1 pl-2 text-sm font-semibold text-accent">出席受付中</span>
+              <span className="flex-1 pl-2 text-sm font-semibold text-accent">{t.attend.open}</span>
             )}
             {/* カメラ（QR コードも黒板のパスワードも、ここから読む） */}
-            <button type="button" onClick={() => setReadingText(true)} aria-label="カメラで読み取る（QR・パスワード）" title="カメラで読み取る（QR・パスワード）" className="w-8 h-8 flex-shrink-0 rounded-md flex items-center justify-center text-fg-muted hover:bg-surface-3 transition-colors">
+            <button type="button" onClick={() => setReadingText(true)} aria-label={t.attend.camera} title={t.attend.camera} className="w-8 h-8 flex-shrink-0 rounded-md flex items-center justify-center text-fg-muted hover:bg-surface-3 transition-colors">
               <FiCamera size={17} aria-hidden="true" />
             </button>
             <button
@@ -193,13 +198,13 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
               className="ml-1 inline-flex flex-shrink-0 items-center gap-1 h-8 px-3 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent text-[13px] font-bold transition-colors disabled:opacity-40"
             >
               <FiCheckCircle size={13} aria-hidden="true" />
-              {sending ? '送信中' : '出席'}
+              {sending ? t.attend.sending : t.attend.send}
             </button>
           </div>
-          {error === 'password' && <p className="mt-1 text-xs font-semibold text-down">パスワードが違います</p>}
-          {error === 'closed' && <p className="mt-1 text-xs font-semibold text-warn">まだ出席を受け付けていません</p>}
+          {error === 'password' && <p className="mt-1 text-xs font-semibold text-down">{t.attend.wrongPassword}</p>}
+          {error === 'closed' && <p className="mt-1 text-xs font-semibold text-warn">{t.attend.notAccepting}</p>}
           {error === 'otherSession' && <p className="mt-1 text-xs font-semibold text-down">{otherSessionText}</p>}
-          {error === 'unknown' && <p className="mt-1 text-xs font-semibold text-down">記録できたか確かめられませんでした。 <LmsLink url={target.url} /></p>}
+          {error === 'unknown' && <p className="mt-1 text-xs font-semibold text-down">{t.attend.unknown} <LmsLink url={target.url} /></p>}
           {textScanner}
         </form>
       );
@@ -211,12 +216,12 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
       >
         <p className="flex items-center gap-1.5 text-sm font-bold text-accent">
           <span className="w-2 h-2 rounded-full bg-accent animate-pulse" aria-hidden="true" />
-          出席受付中
+          {t.attend.open}
           {open.data?.session.label && <span className="font-normal text-fg-muted tabular-nums">{open.data.session.label.replace(/^\d{4}\/\d{1,2}\/\d{1,2}\s*\([^)]*\)\s*/, '')}</span>}
         </p>
         {form.statuses.length > 0 && (
           <fieldset className="flex flex-wrap gap-2">
-            <legend className="sr-only">出欠</legend>
+            <legend className="sr-only">{t.attend.legend}</legend>
             {form.statuses.map((st) => (
               <label key={st.id} className={`inline-flex items-center h-8 px-3 rounded-full border text-sm cursor-pointer ${status === st.id ? 'border-accent bg-surface text-accent font-bold' : 'border-line-strong bg-surface text-fg'}`}>
                 <input type="radio" name={`status-${target.cmid}`} value={st.id} checked={status === st.id} onChange={() => setStatus(st.id)} className="sr-only" />
@@ -229,8 +234,8 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
           {form.needsPassword && (
             <input
               type="text"
-              aria-label="出席のパスワード"
-              placeholder="パスワード"
+              aria-label={t.attend.passwordLabel}
+              placeholder={t.attend.password}
               autoComplete="off"
               autoCapitalize="off"
               autoCorrect="off"
@@ -248,18 +253,18 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
             className={`flex-shrink-0 inline-flex items-center justify-center gap-1.5 px-4 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-on-accent font-bold transition-colors disabled:opacity-50 h-11 text-[15px] ${form.needsPassword ? '' : 'flex-1'}`}
           >
             <FiCheckCircle size={15} aria-hidden="true" />
-            {sending ? '送信中...' : '出席'}
+            {sending ? t.attend.sendingDots : t.attend.send}
           </button>
         </div>
-        {error === 'password' && <p className="mt-1.5 text-[13px] font-semibold text-down">パスワードが違います。</p>}
+        {error === 'password' && <p className="mt-1.5 text-[13px] font-semibold text-down">{t.attend.wrongPassword}</p>}
         {error === 'otherSession' && <p className="mt-1.5 text-[13px] font-semibold text-down">{otherSessionText}</p>}
-        {error === 'closed' && <p className="mt-1.5 text-[13px] font-semibold text-warn">まだ出席を受け付けていません。</p>}
+        {error === 'closed' && <p className="mt-1.5 text-[13px] font-semibold text-warn">{t.attend.notAccepting}</p>}
         {error === 'unknown' && (
-          <p className="mt-1.5 text-[13px] font-semibold text-down">記録できたか確かめられませんでした。 <LmsLink url={target.url} /></p>
+          <p className="mt-1.5 text-[13px] font-semibold text-down">{t.attend.unknown} <LmsLink url={target.url} /></p>
         )}
         <button type="button" onClick={() => setReadingText(true)} className="inline-flex items-center justify-center gap-2 h-10 rounded-full border border-line-strong text-fg hover:bg-surface-3 transition-colors">
           <FiCamera size={16} aria-hidden="true" />
-          <span className="text-sm font-bold">カメラで読み取る（QR・パスワード）</span>
+          <span className="text-sm font-bold">{t.attend.camera}</span>
         </button>
         {textScanner}
       </form>
@@ -269,7 +274,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
   if (done) {
     return (
       <p className={`flex items-center gap-1 font-bold text-up ${inline ? 'mt-1.5 text-xs' : 'justify-center gap-1.5 py-4 text-base'}`}>
-        <FiCheckCircle size={inline ? 13 : 20} aria-hidden="true" />出席済み
+        <FiCheckCircle size={inline ? 13 : 20} aria-hidden="true" />{t.attend.done}
       </p>
     );
   }
@@ -278,7 +283,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
     return onScan ? (
       <button type="button" onClick={onScan} className="mt-2 inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full border border-line-strong text-fg hover:bg-surface-3 transition-colors">
         <BsQrCodeScan size={14} aria-hidden="true" />
-        <span className="pill-text text-[13px] font-bold">QR を読み取る</span>
+        <span className="pill-text text-[13px] font-bold">{t.attend.scanQr}</span>
       </button>
     ) : null;
   }
@@ -287,15 +292,15 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
   const qrButton = onScan && (
     <button type="button" onClick={onScan} className="mt-2 w-full inline-flex items-center justify-center gap-2 h-10 rounded-full border border-line-strong text-fg hover:bg-surface-3 transition-colors">
       <BsQrCodeScan size={15} aria-hidden="true" />
-      <span className="text-sm font-bold">QR を読み取る</span>
+      <span className="text-sm font-bold">{t.attend.scanQr}</span>
     </button>
   );
-  if (!token) return <div><p className="text-sm text-fg-muted">LMS に接続していないため、FMS からは出席を入れられません。 <LmsLink url={target.url} /></p>{qrButton}</div>;
-  if (open.isLoading) return <p className="py-6 text-center text-sm text-fg-muted">出欠を確かめています...</p>;
-  if (open.isError) return <div><p className="text-sm text-fg-muted">出欠を読み込めませんでした（LMS のログインが切れている可能性があります）。 <LmsLink url={target.url} /></p>{qrButton}</div>;
+  if (!token) return <div><p className="text-sm text-fg-muted">{t.attend.noLms} <LmsLink url={target.url} /></p>{qrButton}</div>;
+  if (open.isLoading) return <p className="py-6 text-center text-sm text-fg-muted">{t.attend.checking}</p>;
+  if (open.isError) return <div><p className="text-sm text-fg-muted">{t.attend.loadFailed} <LmsLink url={target.url} /></p>{qrButton}</div>;
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm text-fg-muted">今は出席を受け付けていません。受け付けが始まると、ここにパスワードの欄が出ます（1 分ごとに確かめます）。</p>
+      <p className="text-sm text-fg-muted">{t.attend.closed}</p>
       <LmsLink url={target.url} />
       {qrButton}
     </div>
@@ -304,6 +309,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
 
 /** 下から出る出席の画面（通知から来たときなど） */
 export default function AttendDialog({ target, onScan, onClose }: { target: AttendTarget; onScan?: () => void; onClose: () => void }) {
+  const t = useT();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -325,7 +331,7 @@ export default function AttendDialog({ target, onScan, onClose }: { target: Atte
         <AttendForm target={target} onScan={onScan ? () => { onClose(); onScan(); } : undefined} />
         <div className="mt-4 flex flex-col gap-1">
           <button type="button" onClick={onClose} className="h-10 rounded-full text-fg-muted hover:bg-surface-3 transition-colors">
-            <span className="text-sm font-semibold">閉じる</span>
+            <span className="text-sm font-semibold">{t.common.close}</span>
           </button>
         </div>
       </div>

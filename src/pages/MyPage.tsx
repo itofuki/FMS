@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { useSearchParams } from "react-router-dom";
-import { useLocaleNavigate } from "../i18n";
+import { useLocaleNavigate, useT } from "../i18n";
 import { useSidebar, type ChapterLink } from "../contexts/SidebarContext";
 import { useScheduledReloader } from "../hooks/useScheduledReloader";
 import { TimetableContainer, type Day, type Subject } from '../components/Timetable';
@@ -50,15 +50,8 @@ type TimetableRpcData = {
   end_time?: string | null;
 };
 
-const myPageChapters: ChapterLink[] = [
-  { id: 'timetable', label: '時間割' },
-  { id: 'assignments', label: '課題' },
-  { id: 'study-room', label: '自習室' },
-  { id: 'test-prep', label: 'テスト対策' },
-  { id: 'tips', label: '便利ガイド' },
-  { id: 'feedback', label: 'ご意見' },
-  { id: 'setting', label: '設定' },
-];
+// メニューの並び（名前は言語ごとの辞書の menu から）
+const MENU_IDS = ['timetable', 'assignments', 'study-room', 'test-prep', 'tips', 'feedback', 'setting'] as const;
 
 export default function MyPage() {
   const { setChapterLinks, activeChapter, setActiveChapter } = useSidebar();
@@ -69,6 +62,8 @@ export default function MyPage() {
   // root が隠したサブメニュー（テスト対策など）はメニューに出さない
   // （並び順も root が決める。切り替えられない項目は元の位置のまま、設定はいちばん下）
   const { isVisible, rank, map: menuVisibility, isLoaded: menuLoaded } = useMenuVisibility();
+  const t = useT();
+  const myPageChapters: ChapterLink[] = useMemo(() => MENU_IDS.map(id => ({ id, label: t.menu[id] })), [t]);
   const chapters = useMemo(() => {
     const toggleable = new Set<string>(TOGGLEABLE_MENUS.map(m => m.id));
     const sorted = myPageChapters.filter(c => toggleable.has(c.id)).sort((a, b) => rank(a.id) - rank(b.id));
@@ -78,7 +73,7 @@ export default function MyPage() {
       .map(c => (toggleable.has(c.id) ? sorted[i++] : c))
       .filter(c => isVisible(c.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [menuVisibility]);
+  }, [menuVisibility, myPageChapters]);
 
   useEffect(() => {
     setChapterLinks(chapters);
@@ -94,7 +89,7 @@ export default function MyPage() {
       setActiveChapter(tabFromUrl);
     } else if (!tabFromUrl) {
       setSearchParams({ tab: 'timetable' }, { replace: true });
-    } else if (myPageChapters.some(c => c.id === tabFromUrl) && menuLoaded) {
+    } else if ((MENU_IDS as readonly string[]).includes(tabFromUrl) && menuLoaded) {
       // 隠されたメニューのリンク（?tab=test-prep など）で来たときは時間割へ
       setActiveChapter('timetable');
       setSearchParams({ tab: 'timetable' }, { replace: true });
@@ -104,7 +99,7 @@ export default function MyPage() {
 
   // 開いている画面が隠されたら（root が切り替えた直後など）、時間割へ移る
   useEffect(() => {
-    if (activeChapter && myPageChapters.some(c => c.id === activeChapter) && !chapters.some(c => c.id === activeChapter)) {
+    if (activeChapter && (MENU_IDS as readonly string[]).includes(activeChapter) && !chapters.some(c => c.id === activeChapter)) {
       setActiveChapter('timetable');
     }
   }, [chapters, activeChapter, setActiveChapter]);

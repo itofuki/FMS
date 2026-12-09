@@ -8,8 +8,7 @@ import { FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import type { UnifiedAssignment } from '../lib/assignments';
 import { KIND_STYLE, kindOf } from '../lib/assignmentKind';
 import { jstYmd } from '../lib/schedule';
-
-const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+import { formatMonthDay, formatYearMonth, useLang, useT, weekdaysShort } from '../i18n';
 
 
 /** 点の色: 完了は緑、期限切れ・24時間以内は赤、3日以内は黄、それ以外はアクセント */
@@ -23,10 +22,14 @@ export default function AssignmentCalendar({ items, selected, onSelect }: {
   onSelect: (ymd: string) => void;
 }) {
   const today = jstYmd(new Date());
+  const t = useT();
+  const lang = useLang();
+  const WEEK = weekdaysShort(lang);
   const [month, setMonth] = useState(() => {
     const [y, m] = selected.split('-').map(Number);
     return { y, m };
   });
+  const ym = formatYearMonth(lang, month.y, month.m);
 
   // 日付 → その日の締切
   const byDay = useMemo(() => {
@@ -71,11 +74,11 @@ export default function AssignmentCalendar({ items, selected, onSelect }: {
     <div className="px-2 sm:px-4 pt-3 pb-4 border-b border-line">
       {/* 月の切り替え */}
       <div className="flex items-center justify-between px-2 mb-2">
-        <button type="button" onClick={() => move(-1)} disabled={atThisMonth} aria-label="前の月" className="w-9 h-9 rounded-full flex items-center justify-center text-fg hover:bg-surface-3 transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-default">
+        <button type="button" onClick={() => move(-1)} disabled={atThisMonth} aria-label={t.calendar.prevMonth} className="w-9 h-9 rounded-full flex items-center justify-center text-fg hover:bg-surface-3 transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-default">
           <FiChevronLeft size={20} />
         </button>
         <div className="flex items-center gap-3">
-          <p className="text-[17px] font-bold text-fg tabular-nums">{month.y}年 {month.m}月</p>
+          <p className="text-[17px] font-bold text-fg tabular-nums">{ym}</p>
           {/* 今日: ほかの月・日を見ているときに今日へ戻る。今日を見ているときは押しても変わらないので薄くする（場所は動かさない） */}
           {(() => {
             const onToday = selected === today && month.y === Number(today.slice(0, 4)) && month.m === Number(today.slice(5, 7));
@@ -84,20 +87,20 @@ export default function AssignmentCalendar({ items, selected, onSelect }: {
                 type="button"
                 onClick={goToday}
                 disabled={onToday}
-                aria-label={onToday ? '今日を表示中' : '今日に戻る'}
+                aria-label={onToday ? t.calendar.showingToday : t.calendar.backToToday}
                 className="inline-flex items-center h-7 px-3 rounded-full border border-line-strong text-fg hover:bg-surface-3 transition-colors disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-default"
               >
-                <span className="pill-text text-xs font-bold">今日</span>
+                <span className="pill-text text-xs font-bold">{t.common.today}</span>
               </button>
             );
           })()}
         </div>
-        <button type="button" onClick={() => move(1)} aria-label="次の月" className="w-9 h-9 rounded-full flex items-center justify-center text-fg hover:bg-surface-3 transition-colors">
+        <button type="button" onClick={() => move(1)} aria-label={t.calendar.nextMonth} className="w-9 h-9 rounded-full flex items-center justify-center text-fg hover:bg-surface-3 transition-colors">
           <FiChevronRight size={20} />
         </button>
       </div>
 
-      <div role="grid" aria-label={`${month.y}年${month.m}月の締切`} className="grid grid-cols-7">
+      <div role="grid" aria-label={t.calendar.monthDeadlines(ym)} className="grid grid-cols-7">
         {WEEK.map((w, i) => (
           <div key={w} role="columnheader" className={`py-1.5 text-center text-xs font-semibold ${i === 0 ? 'text-down' : i === 6 ? 'text-link' : 'text-fg-muted'}`}>{w}</div>
         ))}
@@ -111,7 +114,7 @@ export default function AssignmentCalendar({ items, selected, onSelect }: {
               type="button"
               role="gridcell"
               aria-selected={isSelected}
-              aria-label={`${Number(c.ymd.slice(5, 7))}月${c.day}日${list.length ? `、締切 ${list.length}件` : ''}`}
+              aria-label={t.calendar.dayDeadlines(formatMonthDay(lang, c.ymd), list.length)}
               onClick={() => onSelect(c.ymd)}
               className="flex flex-col items-center gap-1 py-1.5 rounded-xl hover:bg-surface-2 transition-colors"
             >

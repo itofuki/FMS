@@ -33,6 +33,8 @@ describe('formatMinutes', () => {
     expect(formatMinutes(35)).toBe('35分');
     expect(formatMinutes(60)).toBe('1時間');
     expect(formatMinutes(80)).toBe('1時間20分');
+    expect(formatMinutes(35, 'en')).toBe('35 min');
+    expect(formatMinutes(80, 'en')).toBe('1 h 20 min');
   });
 });
 
@@ -52,6 +54,7 @@ describe('mondayOf / weekdayOf', () => {
 describe('currentPeriodLabel', () => {
   it('1〜6限の授業時間中だけ何限かを返す', () => {
     expect(currentPeriodLabel(at(9, 15))).toBe('1限');
+    expect(currentPeriodLabel(at(9, 15), 'en')).toBe('P1');
     expect(currentPeriodLabel(at(10, 55))).toBe('2限');
     expect(currentPeriodLabel(at(19, 49))).toBe('6限');
   });

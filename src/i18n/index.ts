@@ -8,24 +8,21 @@
  */
 import { useCallback } from 'react';
 import { useLocation, useNavigate, type NavigateOptions } from 'react-router-dom';
-import { ja, type Dict } from './dict/ja';
-import { en } from './dict/en';
+import type { Dict } from './dict/ja';
+import { dictOf } from './dicts';
 import { langFromPath, localePath, stripLang, type Lang } from './lang';
 
 export * from './lang';
 export type { Dict };
 
-const DICTS: Record<Lang, Dict> = { ja, en };
-
-/** 言語の辞書（React の外で使うとき） */
-export const dictOf = (lang: Lang): Dict => DICTS[lang];
+export { dictOf };
 
 export function useLang(): Lang {
   return langFromPath(useLocation().pathname);
 }
 
 export function useT(): Dict {
-  return DICTS[useLang()];
+  return dictOf(useLang());
 }
 
 export function useLocalePath(): (path: string) => string {
@@ -45,3 +42,8 @@ export function useLocaleNavigate() {
   const lang = useLang();
   return useCallback((path: string, options?: NavigateOptions) => navigate(localePath(lang, path), options), [navigate, lang]);
 }
+
+export * from './format';
+
+/** いまの言語の辞書（React の外。画面の URL から決める） */
+export const currentT = (): Dict => dictOf(langFromPath(window.location.pathname));
