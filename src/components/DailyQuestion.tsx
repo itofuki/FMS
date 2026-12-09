@@ -10,7 +10,8 @@ import { Button, Group } from '@mantine/core';
 import { FiArrowLeft, FiCheckCircle, FiCheckSquare, FiChevronRight, FiEdit3, FiRefreshCw, FiRotateCcw, FiXCircle } from 'react-icons/fi';
 import { ExplanationBox, ResultBanner } from './QuizParts';
 import { CHOICE_LABELS, type DailyAnswer, type FeBlock, type FeQuestion } from '../lib/dailyQuestion';
-import { EXAM_NAME, useToday, type FeDeck } from '../hooks/useDailyQuestion';
+import { useToday, type FeDeck } from '../hooks/useDailyQuestion';
+import { useLang, useT } from '../i18n';
 
 // ---- 問題の表示 ----
 
@@ -51,6 +52,8 @@ function Block({ block }: { block: FeBlock }) {
  * actions は答えたあとに出すボタン（もう一度解く・次の問題へ など）
  */
 export function QuestionView({ question, answered, onAnswer, actions }: { question: FeQuestion; answered?: number; onAnswer: (choice: number) => void; actions?: ReactNode }) {
+  const tr = useT();
+  const lang = useLang();
   const done = answered !== undefined;
   const correct = answered === question.answer;
   return (
@@ -77,8 +80,8 @@ export function QuestionView({ question, answered, onAnswer, actions }: { questi
               >
                 <span className="flex-shrink-0 w-6 pt-px text-[15px] font-bold">{CHOICE_LABELS[i]}</span>
                 <span className={`flex-1 min-w-0 text-[14px] sm:text-[15px] leading-relaxed break-words ${question.codeChoices ? 'font-mono text-[13px] whitespace-pre-wrap' : ''}`}>{c}</span>
-                {done && isAnswer && <FiCheckCircle className="flex-shrink-0 mt-0.5 animate-in zoom-in duration-300" size={18} aria-label="正解" />}
-                {done && isPicked && !isAnswer && <FiXCircle className="flex-shrink-0 mt-0.5 animate-in zoom-in duration-300" size={18} aria-label="あなたの答え" />}
+                {done && isAnswer && <FiCheckCircle className="flex-shrink-0 mt-0.5 animate-in zoom-in duration-300" size={18} aria-label={tr.quiz.correct} />}
+                {done && isPicked && !isAnswer && <FiXCircle className="flex-shrink-0 mt-0.5 animate-in zoom-in duration-300" size={18} aria-label={tr.daily.yourAnswer} />}
               </button>
             </li>
           );
@@ -87,15 +90,16 @@ export function QuestionView({ question, answered, onAnswer, actions }: { questi
 
       {done && (
         <>
-          <ResultBanner correct={correct} label={correct ? undefined : `不正解...（正解は ${CHOICE_LABELS[question.answer]}）`} />
+          <ResultBanner correct={correct} label={correct ? undefined : tr.daily.incorrectWith(CHOICE_LABELS[question.answer])} />
           <ExplanationBox explanation={question.explanation} />
           {actions}
         </>
       )}
 
       <p className="text-xs text-fg-muted leading-relaxed">
-        出典：{question.source}{question.altered ? '（図を文字で書き直すなど、一部改変）' : ''}
-        {done && <><br />解説は FMS で作成したものです。</>}
+        {tr.daily.source(question.source)}{question.altered ? tr.daily.altered : ''}
+        {done && <><br />{tr.daily.byFms}</>}
+        {lang === 'en' && <><br />{tr.daily.jaOnly}</>}
       </p>
     </div>
   );
@@ -104,6 +108,7 @@ export function QuestionView({ question, answered, onAnswer, actions }: { questi
 // ---- 時間割のカードと、下から出る画面 ----
 
 function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const tr = useT();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -124,7 +129,7 @@ function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode
       >
         {children}
         <button type="button" onClick={onClose} className="mt-4 w-full h-10 rounded-full text-fg-muted hover:bg-surface-3 transition-colors">
-          <span className="text-sm font-semibold">閉じる</span>
+          <span className="text-sm font-semibold">{tr.daily.close}</span>
         </button>
       </div>
     </div>,
@@ -133,13 +138,14 @@ function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode
 }
 
 function StatusText({ answer, streak }: { answer?: DailyAnswer; streak: number }) {
+  const tr = useT();
   return (
     <>
       {answer ? (answer.correct
-        ? <span className="inline-flex items-center gap-1 text-accent font-semibold"><FiCheckCircle size={14} />正解</span>
-        : <span className="inline-flex items-center gap-1 text-down font-semibold"><FiXCircle size={14} />不正解</span>)
-        : <span>{EXAM_NAME}</span>}
-      {streak >= 2 && <span className="tabular-nums">・{streak}日連続</span>}
+        ? <span className="inline-flex items-center gap-1 text-accent font-semibold"><FiCheckCircle size={14} />{tr.quiz.correct}</span>
+        : <span className="inline-flex items-center gap-1 text-down font-semibold"><FiXCircle size={14} />{tr.quiz.incorrect}</span>)
+        : <span>{tr.daily.examName}</span>}
+      {streak >= 2 && <span className="tabular-nums">{tr.common.sep}{tr.daily.streak(streak)}</span>}
     </>
   );
 }
@@ -151,6 +157,7 @@ function StatusText({ answer, streak }: { answer?: DailyAnswer; streak: number }
  */
 export function DailyQuestionCard({ variant }: { variant: 'side' | 'section' }) {
   const { today, question, answer, streak, record } = useToday();
+  const tr = useT();
   const [open, setOpen] = useState(false);
   // もう一度解いているときの答え（undefined = 最初の答えを出す、null = 解き直し中でまだ選んでいない）。記録は最初の答えのまま
   const [retry, setRetry] = useState<number | null | undefined>(undefined);
@@ -166,7 +173,7 @@ export function DailyQuestionCard({ variant }: { variant: 'side' | 'section' }) 
         onClick={() => { setRetry(undefined); setOpen(true); }}
         className={`mt-3 inline-flex items-center gap-1 h-9 px-4 rounded-full transition-colors ${answer ? 'border border-line-strong text-fg hover:bg-surface-3' : 'bg-accent-soft text-accent hover:bg-accent-solid hover:text-on-accent'}`}
       >
-        <span className="pill-text text-sm font-bold">{answer ? '答えと解説を見る' : '解く'}</span>
+        <span className="pill-text text-sm font-bold">{answer ? tr.daily.seeAnswer : tr.daily.solve}</span>
         <FiChevronRight size={16} aria-hidden="true" />
       </button>
     </>
@@ -176,21 +183,21 @@ export function DailyQuestionCard({ variant }: { variant: 'side' | 'section' }) 
     <>
       {variant === 'side' ? (
         <div className="px-4 sm:px-5 py-4">
-          <p className="text-[17px] font-extrabold text-fg flex items-center gap-1.5"><FiEdit3 size={16} aria-hidden="true" />今日の1問</p>
+          <p className="text-[17px] font-extrabold text-fg flex items-center gap-1.5"><FiEdit3 size={16} aria-hidden="true" />{tr.daily.title}</p>
           <div className="mt-1">{body}</div>
         </div>
       ) : (
         <>
           <h3 className="flex items-center gap-2 px-4 sm:px-5 pt-4 pb-3 border-b border-line text-lg font-extrabold text-fg">
-            <FiEdit3 size={17} className="text-accent" aria-hidden="true" />今日の1問
+            <FiEdit3 size={17} className="text-accent" aria-hidden="true" />{tr.daily.title}
           </h3>
           <div className="px-4 sm:px-5 py-4">{body}</div>
         </>
       )}
       {open && (
         <Sheet onClose={() => setOpen(false)}>
-          <p className="text-sm font-semibold text-accent">{EXAM_NAME}</p>
-          <h2 id="daily-question-title" className="mt-0.5 mb-3 text-lg font-extrabold text-fg">今日の1問</h2>
+          <p className="text-sm font-semibold text-accent">{tr.daily.examName}</p>
+          <h2 id="daily-question-title" className="mt-0.5 mb-3 text-lg font-extrabold text-fg">{tr.daily.title}</h2>
           <QuestionView
             key={retry === null ? 'retry' : 'first'}
             question={question}
@@ -200,7 +207,7 @@ export function DailyQuestionCard({ variant }: { variant: 'side' | 'section' }) 
               else setRetry(choice);
             }}
             actions={
-              <Button onClick={() => setRetry(null)} size="md" variant="outline" color="gray" leftSection={<FiRotateCcw size={16} />}>もう一度解く</Button>
+              <Button onClick={() => setRetry(null)} size="md" variant="outline" color="gray" leftSection={<FiRotateCcw size={16} />}>{tr.daily.retry}</Button>
             }
           />
         </Sheet>
@@ -217,6 +224,7 @@ export function DailyQuestionCard({ variant }: { variant: 'side' | 'section' }) 
  */
 export function FeSession({ deck, onBack }: { deck: FeDeck; onBack: () => void }) {
   const { today, question: todayQuestion, answer: todayAnswer, record } = useToday();
+  const tr = useT();
   const [round, setRound] = useState(0);
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState<number | undefined>(undefined);
@@ -233,11 +241,11 @@ export function FeSession({ deck, onBack }: { deck: FeDeck; onBack: () => void }
     return (
       <div className="flex flex-col items-center gap-6 w-full max-w-xl mx-auto text-center">
         <FiCheckSquare className="text-accent" size={40} />
-        <h3 className="text-2xl font-bold text-fg">{deck.title} の結果</h3>
-        <p className="text-3xl font-bold text-accent">{correctCount} / {deck.questions.length} 問正解</p>
+        <h3 className="text-2xl font-bold text-fg">{tr.quiz.resultTitle(deck.title)}</h3>
+        <p className="text-3xl font-bold text-accent">{tr.quiz.score(correctCount, deck.questions.length)}</p>
         <Group grow className="w-full">
-          <Button onClick={onBack} variant="outline" color="gray" leftSection={<FiArrowLeft size={16} />}>科目選択に戻る</Button>
-          <Button onClick={restart} color="brand" leftSection={<FiRefreshCw size={16} />}>もう一度</Button>
+          <Button onClick={onBack} variant="outline" color="gray" leftSection={<FiArrowLeft size={16} />}>{tr.quiz.back}</Button>
+          <Button onClick={restart} color="brand" leftSection={<FiRefreshCw size={16} />}>{tr.quiz.again}</Button>
         </Group>
       </div>
     );
@@ -246,10 +254,10 @@ export function FeSession({ deck, onBack }: { deck: FeDeck; onBack: () => void }
   return (
     <div className="flex flex-col gap-3 sm:gap-6 w-full max-w-xl mx-auto">
       <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between">
-        <button onClick={onBack} className="flex items-center gap-1 text-xs! sm:text-sm! text-fg-muted hover:text-accent transition-colors flex-shrink-0">
-          <FiArrowLeft size={12} /> 科目選択に戻る
+        <button onClick={onBack} className="flex items-center gap-1 min-h-6 text-xs! sm:text-sm! text-fg-muted hover:text-accent transition-colors flex-shrink-0">
+          <FiArrowLeft size={12} /> {tr.quiz.back}
         </button>
-        <span className="text-xs sm:text-sm font-medium text-fg-muted truncate">{EXAM_NAME}・{deck.title} ({index + 1} / {deck.questions.length})</span>
+        <span className="text-xs sm:text-sm font-medium text-fg-muted truncate">{tr.daily.examName}{tr.common.sep}{deck.title} ({index + 1} / {deck.questions.length})</span>
       </div>
       <QuestionView
         key={`${round}:${index}`}
@@ -264,7 +272,7 @@ export function FeSession({ deck, onBack }: { deck: FeDeck; onBack: () => void }
         }}
         actions={
           <Button onClick={next} size="md" color="brand" rightSection={<FiChevronRight size={16} />}>
-            {index + 1 >= deck.questions.length ? '結果を見る' : '次の問題へ'}
+            {index + 1 >= deck.questions.length ? tr.quiz.seeResult : tr.quiz.next}
           </Button>
         }
       />

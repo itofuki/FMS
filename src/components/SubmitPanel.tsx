@@ -16,30 +16,34 @@ import { FiAlertTriangle, FiCheckCircle, FiChevronRight, FiChevronUp, FiExternal
 import { getLmsSession } from '../lib/lms';
 import { fetchGroupName, fetchSubmission, findAssign, judgeSubmission, submitFiles, type SubmittedFile } from '../lib/assignSubmit';
 import { addAttendLog } from '../lib/attendanceLog';
+import { useLang, useT, type Dict, type Lang } from '../i18n';
 
 // 提出の状態のバッジ
-const STATUS_BADGE: Record<string, { label: string; className: string; dot: string }> = {
-  new: { label: '未提出', className: 'bg-surface-3 text-fg-muted', dot: 'bg-fg-subtle' },
-  draft: { label: '下書き', className: 'bg-warn-soft text-warn', dot: 'bg-warn' },
-  submitted: { label: '提出済み', className: 'bg-up-soft text-up', dot: 'bg-up' },
-  reopened: { label: '再提出が必要', className: 'bg-down-soft text-down', dot: 'bg-down' },
+// 名前は辞書の submit.status）
+const STATUS_BADGE: Record<string, { key: keyof Dict['submit']['status']; className: string; dot: string }> = {
+  new: { key: 'new', className: 'bg-surface-3 text-fg-muted', dot: 'bg-fg-subtle' },
+  draft: { key: 'draft', className: 'bg-warn-soft text-warn', dot: 'bg-warn' },
+  submitted: { key: 'submitted', className: 'bg-up-soft text-up', dot: 'bg-up' },
+  reopened: { key: 'reopened', className: 'bg-down-soft text-down', dot: 'bg-down' },
 };
-const GRADING_LABEL: Record<string, string> = { notgraded: '未評定', graded: '評定済み' };
 const WEEKDAY = ['日', '月', '火', '水', '木', '金', '土'];
-/** 「2026年 11月 26日(木曜日) 00:00」（LMS と同じ形） */
-const lmsDate = (sec: number) => {
+/** 日本語は「2026年 11月 26日(木曜日) 00:00」（LMS と同じ形）、英語は「Thu, Nov 26, 2026, 00:00」 */
+const lmsDate = (sec: number, lang: Lang) => {
   const d = new Date(sec * 1000);
+  if (lang === 'en') {
+    return new Intl.DateTimeFormat('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+  }
   return `${d.getFullYear()}年 ${d.getMonth() + 1}月 ${d.getDate()}日(${WEEKDAY[d.getDay()]}曜日) ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 /** 「残り 6 日 8 時間」 */
-const remainingText = (due: number, submitted: boolean) => {
+const remainingText = (due: number, submitted: boolean, tr: Dict) => {
   if (!due) return '-';
   const diff = due * 1000 - Date.now();
-  if (diff <= 0) return submitted ? '期限後' : '期限切れ';
+  if (diff <= 0) return submitted ? tr.submit.afterDue : tr.submit.overdue;
   const days = Math.floor(diff / 86_400_000);
   const hours = Math.floor((diff % 86_400_000) / 3_600_000);
   const mins = Math.floor((diff % 3_600_000) / 60_000);
-  return `残り ${days ? `${days} 日 ` : ''}${days || hours ? `${hours} 時間` : `${mins} 分`}`;
+  return tr.submit.left(days, hours, mins);
 };
 
 const sizeText = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(b / 1024))}KB`);
@@ -48,6 +52,8 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
   cmid: number; title: string; url: string; onSubmitted?: () => void; onCancel?: () => void;
 }) {
   const token = getLmsSession()?.token ?? null;
+  const tr = useT();
+  const lang = useLang();
   const fileInput = useRef<HTMLInputElement>(null);
   const [added, setAdded] = useState<File[]>([]);
   // 外す提出済みのファイル（名前）
@@ -93,11 +99,11 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
   const tooBig = assign?.maxBytes ? added.find((f) => f.size > assign.maxBytes) : undefined;
   const tooMany = !!assign?.maxFiles && total > assign.maxFiles;
   const changed = added.length > 0 || keep.length !== (state?.files.length ?? 0);
-  const problem = tooBig ? `「${tooBig.name}」が大きすぎます（上限 ${sizeText(assign!.maxBytes)}）`
-    : tooMany ? `ファイルは ${assign!.maxFiles} 個までです`
+  const problem = tooBig ? tr.submit.tooBig(tooBig.name, sizeText(assign!.maxBytes))
+    : tooMany ? tr.submit.tooMany(assign!.maxFiles)
     : !changed ? null
-    : total === 0 ? '提出するファイルがありません'
-    : assign?.requiresStatement && !agree ? '提出宣言に同意してください'
+    : total === 0 ? tr.submit.noFiles
+    : assign?.requiresStatement && !agree ? tr.submit.agreeFirst
     : null;
 
   const addFiles = (list: FileList | null) => {
@@ -122,14 +128,14 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
       result: r.ok ? 'ok' : r.error ? 'error' : 'unknown', error: r.error, diag: null, assignDiag: r.diag,
     });
     if (r.ok) succeed(r.diag.expected.length);
-    else if (r.error) setResult({ kind: 'error', message: `提出できませんでした: ${r.error}` });
+    else if (r.error) setResult({ kind: 'error', message: tr.submit.failed(r.error) });
     else setResult({ kind: 'unknown', expected: r.diag.expected });
     // 確かめられなかったときは、ここでは読み直さない（選んだファイルと見比べられなくなるため。「もう一度確かめる」で読む）
     if (r.ok || r.error) info.refetch();
   };
 
   const succeed = (files: number) => {
-    setResult({ kind: 'ok', message: `提出しました（${files} ファイル）。LMS で提出済みになったことを確かめました。` });
+    setResult({ kind: 'ok', message: tr.submit.done(files) });
     setAdded([]);
     setRemoved(new Set());
     onSubmitted?.();
@@ -145,11 +151,11 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
         succeed(result.expected.length);
         info.refetch();
       } else {
-        setResult({ kind: 'error', message: 'LMS ではまだ提出済みになっていません。もう一度「この状態で提出する」を押してください。' });
+        setResult({ kind: 'error', message: tr.submit.notYet });
         info.refetch();
       }
     } catch (e) {
-      setResult({ kind: 'error', message: `LMS を読めませんでした: ${e instanceof Error ? e.message : String(e)}` });
+      setResult({ kind: 'error', message: tr.submit.readFailed(e instanceof Error ? e.message : String(e)) });
     } finally {
       setRechecking(false);
     }
@@ -168,14 +174,14 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
   }, [info.status]);
 
   const lmsLink = (
-    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-link hover:underline">
-      LMS で開く<FiExternalLink size={13} aria-hidden="true" />
+    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 min-h-6 text-sm font-semibold text-link hover:underline">
+      {tr.submit.openLms}<FiExternalLink size={13} aria-hidden="true" />
     </a>
   );
 
   // 閉じるボタン（欄の右上。状態の行に置く）
   const closeButton = (
-    <button type="button" onClick={close} disabled={sending} aria-label="提出の欄を閉じる" title="閉じる"
+    <button type="button" onClick={close} disabled={sending} aria-label={tr.submit.closePanel} title={tr.submit.close}
       className="flex-shrink-0 -my-1 -mr-1.5 p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3 disabled:opacity-40">
       <FiChevronUp size={18} />
     </button>
@@ -183,10 +189,10 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
   // 状態の行がある（課題を読めた）ときは、閉じるボタンはその行の右端に置く
   let inHeader = false;
   let body: React.ReactNode;
-  if (!token) body = <p className="text-sm text-fg-muted">LMS に接続していないため、FMS からは提出できません。 {lmsLink}</p>;
-  else if (info.isLoading) body = <p className="py-6 text-center text-sm text-fg-muted">課題を読み込んでいます...</p>;
-  else if (info.isError || !assign || !state) body = <p className="text-sm text-fg-muted">課題を読み込めませんでした。 {lmsLink}</p>;
-  else if (!assign.fileEnabled) body = <p className="text-sm text-fg-muted">この課題はファイルでの提出ではないため、FMS からは提出できません。 {lmsLink}</p>;
+  if (!token) body = <p className="text-sm text-fg-muted">{tr.submit.noLms} {lmsLink}</p>;
+  else if (info.isLoading) body = <p className="py-6 text-center text-sm text-fg-muted">{tr.submit.loading}</p>;
+  else if (info.isError || !assign || !state) body = <p className="text-sm text-fg-muted">{tr.submit.loadFailed} {lmsLink}</p>;
+  else if (!assign.fileEnabled) body = <p className="text-sm text-fg-muted">{tr.submit.notFile} {lmsLink}</p>;
   else {
     inHeader = true;
     const submitted = state.status === 'submitted';
@@ -194,18 +200,18 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
     const badge = STATUS_BADGE[state.status] ?? STATUS_BADGE.new;
     // 詳細（たたんでおく。LMS の「提出ステータス」の表の残り）
     const details: [string, React.ReactNode][] = [
-      ['コース', assign.courseName || '-'],
-      ...(assign.teamSubmission && group.data ? [['グループ', group.data] as [string, React.ReactNode]] : []),
-      ...(assign.allowFrom > 0 ? [['開始', lmsDate(assign.allowFrom)] as [string, React.ReactNode]] : []),
-      ['期限', assign.duedate ? lmsDate(assign.duedate) : 'なし'],
-      ['評定', GRADING_LABEL[state.gradingStatus ?? ''] ?? state.gradingStatus ?? '-'],
-      ['最終更新', state.timemodified ? lmsDate(state.timemodified) : '-'],
+      [tr.submit.course, assign.courseName || '-'],
+      ...(assign.teamSubmission && group.data ? [[tr.submit.group, group.data] as [string, React.ReactNode]] : []),
+      ...(assign.allowFrom > 0 ? [[tr.submit.from, lmsDate(assign.allowFrom, lang)] as [string, React.ReactNode]] : []),
+      [tr.submit.due, assign.duedate ? lmsDate(assign.duedate, lang) : tr.submit.none],
+      [tr.submit.gradingLabel, (tr.submit.grading as Record<string, string>)[state.gradingStatus ?? ''] ?? state.gradingStatus ?? '-'],
+      [tr.submit.modified, state.timemodified ? lmsDate(state.timemodified, lang) : '-'],
     ];
     const limits = [
-      assign.maxFiles ? `${assign.maxFiles} 個まで` : '',
-      assign.maxBytes ? `1 ファイル ${sizeText(assign.maxBytes)} まで` : '',
-      assign.fileTypes ? `種類 ${assign.fileTypes}` : '',
-    ].filter(Boolean).join('・');
+      assign.maxFiles ? tr.submit.maxFiles(assign.maxFiles) : '',
+      assign.maxBytes ? tr.submit.maxBytes(sizeText(assign.maxBytes)) : '',
+      assign.fileTypes ? tr.submit.types(assign.fileTypes) : '',
+    ].filter(Boolean).join(tr.submit.limitSep);
     const canDrop = typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches;
     const rowBtn = 'flex-shrink-0 p-1.5 -m-1 rounded-md text-fg-muted hover:bg-surface-3 hover:text-fg';
     body = (
@@ -214,10 +220,10 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
         <div className="flex items-center gap-2 text-sm">
           <span className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-full text-xs font-bold ${badge.className}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`} aria-hidden="true" />
-            {badge.label}
+            {tr.submit.status[badge.key]}
           </span>
           <span className={`ml-auto tabular-nums ${overdue && !submitted ? 'text-down font-semibold' : 'text-fg-muted'}`}>
-            {remainingText(assign.duedate, submitted)}
+            {remainingText(assign.duedate, submitted, tr)}
           </span>
           {closeButton}
         </div>
@@ -235,7 +241,7 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
                 ))}
               </ul>
             )}
-            <p className="text-sm text-warn font-semibold">今は提出・変更できません（受付前、締切後、または評定済み）。 {lmsLink}</p>
+            <p className="text-sm text-warn font-semibold">{tr.submit.cannotEdit} {lmsLink}</p>
           </>
         ) : (
           <div
@@ -255,10 +261,10 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
                     <li key={f.filename} className="flex items-center gap-2.5 px-3 py-2 text-sm">
                       <FiFile size={15} className="flex-shrink-0 text-fg-subtle" aria-hidden="true" />
                       <span className={`flex-1 min-w-0 truncate ${off || replaced ? 'line-through text-fg-subtle' : 'text-fg'}`}>{f.filename}</span>
-                      <span className="text-xs text-fg-subtle whitespace-nowrap">{replaced ? '置き換え' : off ? '外す' : '提出済み'}</span>
+                      <span className="text-xs text-fg-subtle whitespace-nowrap">{replaced ? tr.submit.replace : off ? tr.submit.remove : tr.submit.submitted}</span>
                       {!replaced && (
                         <button type="button" onClick={() => setRemoved((r) => { const n = new Set(r); if (off) n.delete(f.filename); else n.add(f.filename); return n; })}
-                          aria-label={off ? `${f.filename} を残す` : `${f.filename} を外す`} className={rowBtn}>
+                          aria-label={off ? tr.submit.keepFile(f.filename) : tr.submit.removeFile(f.filename)} className={rowBtn}>
                           {off ? <FiRotateCcw size={15} /> : <FiX size={15} />}
                         </button>
                       )}
@@ -270,7 +276,7 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
                     <FiFile size={15} className="flex-shrink-0 text-accent" aria-hidden="true" />
                     <span className="flex-1 min-w-0 truncate text-fg font-medium">{f.name}</span>
                     <span className="text-xs text-fg-subtle tabular-nums whitespace-nowrap">{sizeText(f.size)}</span>
-                    <button type="button" onClick={() => setAdded((x) => x.filter((y) => y !== f))} aria-label={`${f.name} をやめる`} className={rowBtn}><FiX size={15} /></button>
+                    <button type="button" onClick={() => setAdded((x) => x.filter((y) => y !== f))} aria-label={tr.submit.cancelFile(f.name)} className={rowBtn}><FiX size={15} /></button>
                   </li>
                 ))}
               </ul>
@@ -279,23 +285,23 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
             <button type="button" onClick={() => fileInput.current?.click()}
               className="w-full flex items-center justify-center gap-1.5 h-11 rounded-lg border border-dashed border-line-strong text-fg-muted hover:text-accent hover:border-accent hover:bg-accent-soft/40 transition-colors">
               <FiPlus size={16} aria-hidden="true" />
-              <span className="text-sm font-semibold">ファイルを追加</span>
-              {canDrop && <span className="text-xs text-fg-subtle">（ドラッグでも可）</span>}
+              <span className="text-sm font-semibold">{tr.submit.addFile}</span>
+              {canDrop && <span className="text-xs text-fg-subtle">{tr.submit.orDrag}</span>}
             </button>
             <input ref={fileInput} type="file" multiple accept={assign.fileTypes ? assign.fileTypes.split(/[,;\s]+/).filter(Boolean).join(',') : undefined}
               onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} className="hidden" />
-            {limits && <p className="text-xs text-fg-subtle">{limits}。同じ名前のファイルは置き換えます。</p>}
+            {limits && <p className="text-xs text-fg-subtle">{tr.submit.sameName(limits)}</p>}
           </div>
         )}
 
         {state.canEdit && assign.requiresStatement && (
           <label className="flex items-start gap-2 text-sm text-fg">
             <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1" />
-            提出宣言に同意します（自分で作成したものであること）。
+            {tr.submit.statement}
           </label>
         )}
         {state.canEdit && problem && changed && <p className="text-sm font-semibold text-down">{problem}</p>}
-        {state.canEdit && state.files.length > keep.length && !problem && <p className="text-xs font-semibold text-warn">提出済みのファイルのうち {state.files.length - keep.length} 個は外れます（置き換えを含む）。</p>}
+        {state.canEdit && state.files.length > keep.length && !problem && <p className="text-xs font-semibold text-warn">{tr.submit.willRemove(state.files.length - keep.length)}</p>}
 
         {result?.kind === 'ok' && (
           <p role="status" className="flex items-start gap-1.5 text-sm font-semibold text-up">
@@ -313,13 +319,13 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
           <div role="alert" className="rounded-lg border border-warn/40 bg-warn-soft px-3 py-2.5 text-sm space-y-2">
             <p className="flex items-start gap-1.5 font-semibold text-warn">
               <FiAlertTriangle size={16} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
-              <span>提出できたか確かめられませんでした。LMS では提出済みになっている可能性があります。</span>
+              <span>{tr.submit.unknown}</span>
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" onClick={recheck} disabled={rechecking}
                 className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-line-strong bg-surface font-bold text-fg hover:bg-surface-3 disabled:opacity-60">
                 <FiRefreshCw size={14} className={rechecking ? 'animate-spin' : ''} aria-hidden="true" />
-                <span className="text-sm">{rechecking ? '確かめています...' : 'もう一度確かめる'}</span>
+                <span className="text-sm">{rechecking ? tr.submit.rechecking : tr.submit.recheck}</span>
               </button>
               {lmsLink}
             </div>
@@ -333,22 +339,22 @@ export default function SubmitPanel({ cmid, title, url, onSubmitted, onCancel }:
               className={`w-full h-11 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-on-accent font-bold transition-colors tabular-nums ${sending ? 'cursor-wait' : 'disabled:opacity-40 disabled:cursor-not-allowed'}`}>
               {/* 文字の大きさは中の span で決める（button への指定は全体の書式に負けるため） */}
               <span className="text-[15px]">
-                {sending ? `送信中 ${progress!.done}/${progress!.total}`
-                  : `${submitted ? '再提出する' : '提出する'}${changed && total > 0 ? `（${total} ファイル）` : ''}`}
+                {sending ? tr.submit.sending(progress!.done, progress!.total)
+                  : tr.submit.send(submitted, changed ? total : 0)}
               </span>
             </button>
             <button type="button" disabled={sending} onClick={close}
               className="w-full h-9 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-3 font-semibold disabled:opacity-40">
-              <span className="text-sm">キャンセル</span>
+              <span className="text-sm">{tr.submit.cancel}</span>
             </button>
           </div>
         )}
 
         {/* 詳細（コース・期限・評定・最終更新） */}
         <details className="group border-t border-line pt-2">
-          <summary className="flex items-center gap-1 cursor-pointer list-none text-sm font-semibold text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+          <summary className="flex items-center gap-1 min-h-6 cursor-pointer list-none text-sm font-semibold text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden">
             <FiChevronRight size={15} className="transition-transform group-open:rotate-90" aria-hidden="true" />
-            詳細
+            {tr.submit.details}
           </summary>
           <dl className="mt-2 grid grid-cols-[5rem_1fr] gap-x-3 gap-y-1.5 text-sm">
             {details.map(([k, v]) => (
