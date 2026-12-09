@@ -1,7 +1,10 @@
 {
   "rewrites": [
     { "source": "/en", "destination": "/en/index.html" },
-    { "source": "/en/(.*)", "destination": "/en/index.html" },
-    { "source": "/(.*)", "destination": "/" }
+    { "source": "/en/", "destination": "/en/index.html" },
+    { "source": "/en/login", "destination": "/en/login.html" },
+    { "source": "/en/mypage", "destination": "/en/app.html" },
+    { "source": "/login", "destination": "/login.html" },
+    { "source": "/mypage", "destination": "/app.html" }
   ]
 }

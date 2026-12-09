@@ -7,7 +7,8 @@ import './index.css'
 
 import '@mantine/core/styles.css';
 import '@mantine/dates/styles.css';
-import { MantineProvider, createTheme, type MantineColorsTuple } from '@mantine/core';
+import { MantineProvider } from '@mantine/core';
+import { theme } from './theme';
 
 import { registerSW } from 'virtual:pwa-register';
 // 新しい版を出した（デプロイした）ときの反映:
@@ -28,31 +29,20 @@ registerSW({
   },
 });
 
-// アクセント（シアン）。Tailwind の cyan-50〜900。index.css の --accent-solid と揃える
-const brand: MantineColorsTuple = [
-  '#ecfeff', '#cffafe', '#a5f3fc', '#67e8f9', '#22d3ee',
-  '#06b6d4', '#0891b2', '#0e7490', '#155e75', '#164e63',
-];
 
-// ダークモードの中間色。index.css のダーク用トークン（--bg / --surface など）と揃える
-const dark: MantineColorsTuple = [
-  '#e2e8f0', '#cbd5e1', '#94a3b8', '#64748b', '#475569',
-  '#334155', '#1e293b', '#0f172a', '#020617', '#01040f',
-];
-
-const theme = createTheme({
-  fontFamily: '"Noto Sans JP", sans-serif',
-  primaryColor: 'brand',
-  primaryShade: { light: 7, dark: 6 },
-  colors: { brand, dark },
-  defaultRadius: 'md',
-});
-
-ReactDOM.createRoot(document.getElementById('root')!).render(
+const app = (
   <React.StrictMode>
     {/* テーマは端末ごとに localStorage（mantine-color-scheme-value）へ保存される */}
     <MantineProvider defaultColorScheme="auto" theme={theme}>
       <App />
     </MantineProvider>
-  </React.StrictMode>,
-)
+  </React.StrictMode>
+);
+// ログイン画面は、ビルドのときに作った HTML が入っている（scripts/prerender.mjs）。その HTML をそのまま使って動かす（hydrate）。
+// HTML は ? のない URL の画面なので、?relogin=1 などが付いているときは使わずに描き直す（中身が合わないため）
+const container = document.getElementById('root')!;
+if (container.hasChildNodes() && !window.location.search) ReactDOM.hydrateRoot(container, app);
+else {
+  container.replaceChildren();
+  ReactDOM.createRoot(container).render(app);
+}

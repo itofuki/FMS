@@ -1,6 +1,6 @@
 /* src/index.css */
 
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap');
+/* 書体（Noto Sans JP）は index.html で、表示を止めない形で読み込む */
 @import "tailwindcss";
 @import "tw-animate-css";
 

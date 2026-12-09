@@ -20,9 +20,35 @@
         } catch (e) {}
       })();
     </script>
+    <!-- トップ（/・/en）はログイン画面。ログイン済み（Supabase のログイン情報がある）なら、描く前にマイページへ移る -->
+    <script>
+      (function () {
+        try {
+          var p = location.pathname;
+          if (p !== '/' && p !== '/en' && p !== '/en/') return;
+          for (var i = 0; i < localStorage.length; i++) {
+            if (/^sb-.+-auth-token$/.test(localStorage.key(i) || '')) {
+              location.replace((p === '/' ? '/mypage' : '/en/mypage') + location.search);
+              return;
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
     <!-- viewport-fit=cover: iPhone のホーム画面のアプリで、下のホームバーの分の余白（safe-area-inset）を使えるようにする -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>FMS</title>
+    <!-- 書体（Noto Sans JP）。画面の JS と取り合わないように、読み込みが終わってから読む（それまではいつもの書体で出す） -->
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <script>
+      window.addEventListener('load', function () {
+        var l = document.createElement('link');
+        l.rel = 'stylesheet';
+        l.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap';
+        document.head.appendChild(l);
+      });
+    </script>
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&amp;display=swap" /></noscript>
     <!-- OGP -->
   </head>
   <body>

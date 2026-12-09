@@ -940,6 +940,18 @@ export const en: Dict = {
     willBeLabel: (label: string) => `“${label}”`,
     willBePost: '',
   },
+  meta: {
+    description: 'Your timetable, LMS assignments and attendance on one screen. Get reminders before class and keep track of deadlines.',
+    title: (page: string) => `${page} | FMS`,
+    login: 'Log in',
+    mypage: 'My page',
+    notFound: 'Page not found',
+  },
+  notFound: {
+    heading: 'Page not found',
+    body: 'The URL may be wrong, or the page may have moved.',
+    back: 'Back to top',
+  },
   menu: {
     timetable: 'Timetable',
     assignments: 'Assignments',

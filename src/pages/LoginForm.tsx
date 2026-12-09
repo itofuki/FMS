@@ -16,6 +16,34 @@ import { useLocaleNavigate, useT } from "../i18n";
 // 背景のアニメーション（元のトップページと同じ）。ログイン画面を開いたときだけ読み込む
 const ParticlesBackground = lazy(() => import("../components/ParticlesBackground"));
 
+/**
+ * 背景のアニメーションを始めてよいか。画面がすっかり出て、手が空いてから始める
+ * （先に始めると、ログインの入力欄が出るのが遅くなる）。動きを減らす設定の端末では出さない。
+ */
+function useParticlesReady(): boolean {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let timer = 0;
+    let idle = 0;
+    const start = () => {
+      // 読み込みが終わってから少し待ち、手が空いたときに始める
+      timer = window.setTimeout(() => {
+        if ('requestIdleCallback' in window) idle = window.requestIdleCallback(() => setReady(true), { timeout: 2000 });
+        else setReady(true);
+      }, 1000);
+    };
+    if (document.readyState === 'complete') start();
+    else window.addEventListener('load', start, { once: true });
+    return () => {
+      window.removeEventListener('load', start);
+      window.clearTimeout(timer);
+      if (idle) window.cancelIdleCallback(idle);
+    };
+  }, []);
+  return ready;
+}
+
 type LoginResponse = {
   session?: { access_token: string; refresh_token: string };
   lms?: { token: string; userId: number; username: string };
@@ -51,6 +79,7 @@ export default function LoginForm() {
   const [username, setUsername] = useState(() => (relogin ? getLmsSession()?.username ?? localStorage.getItem('fms_lms_username') ?? '' : ''));
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const particlesReady = useParticlesReady();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -106,9 +135,11 @@ export default function LoginForm() {
 
   return (
     <div className="login-bg relative min-h-screen flex items-center justify-center text-fg px-4 py-10">
-      <Suspense fallback={null}>
-        <ParticlesBackground />
-      </Suspense>
+      {particlesReady && (
+        <Suspense fallback={null}>
+          <ParticlesBackground />
+        </Suspense>
+      )}
       {/* 上の帯は置かず、言語とテーマの切り替えだけを右上に浮かせる */}
       <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
         <LangSwitch className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full login-card border border-line text-sm font-semibold text-fg hover:bg-surface-3 transition-colors" />

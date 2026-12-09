@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 日本語（/…）と英語（/en/…）の URL と、その対応（hreflang） -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://fms-iput.app/</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://fms-iput.app/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://fms-iput.app/en" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://fms-iput.app/" />
+  </url>
+  <url>
+    <loc>https://fms-iput.app/en</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://fms-iput.app/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://fms-iput.app/en" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://fms-iput.app/" />
+  </url>
+  <url>
+    <loc>https://fms-iput.app/login</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://fms-iput.app/login" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://fms-iput.app/en/login" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://fms-iput.app/login" />
+  </url>
+  <url>
+    <loc>https://fms-iput.app/en/login</loc>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://fms-iput.app/login" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://fms-iput.app/en/login" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://fms-iput.app/login" />
+  </url>
+</urlset>
