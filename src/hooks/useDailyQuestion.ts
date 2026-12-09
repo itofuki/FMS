@@ -6,8 +6,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toYmd } from '../lib/schedule';
 import { addDays, loadFeQuestions, questionIndexFor, streakOf, useDailyHistory, type FeQuestion } from '../lib/dailyQuestion';
-
-export const EXAM_NAME = '基本情報技術者試験';
+import { useT } from '../i18n';
 
 /** その日の問題 */
 const questionOn = (questions: FeQuestion[], ymd: string) => questions[questionIndexFor(ymd, questions.length)];
@@ -33,13 +32,14 @@ export type FeDeck = { key: FeDeckKey; title: string; questions: FeQuestion[]; s
 /** テスト対策に並べる問題集（今日の1問・この 1 週間の問題）。問題を読み込むまでは空 */
 export function useFeDecks(): FeDeck[] {
   const { today, questions, question, answer, streak } = useToday();
+  const tr = useT();
   return useMemo(() => {
     if (!questions || !question) return [];
     const past = Array.from({ length: PAST_DAYS }, (_, i) => questionOn(questions, addDays(today, -(i + 1))));
-    const status = [answer ? (answer.correct ? '正解' : '不正解') : '未回答', streak >= 2 ? `${streak}日連続` : ''].filter(Boolean).join('・');
+    const status = [answer ? (answer.correct ? tr.quiz.correct : tr.quiz.incorrect) : tr.daily.unanswered, streak >= 2 ? tr.daily.streak(streak) : ''].filter(Boolean).join(tr.common.sep);
     return [
-      { key: 'today', title: '今日の1問', questions: [question], status },
-      { key: 'past', title: 'この1週間の問題', questions: past },
+      { key: 'today', title: tr.daily.title, questions: [question], status },
+      { key: 'past', title: tr.daily.pastTitle, questions: past },
     ];
-  }, [today, questions, question, answer, streak]);
+  }, [today, questions, question, answer, streak, tr]);
 }

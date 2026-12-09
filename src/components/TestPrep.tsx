@@ -5,7 +5,7 @@ import { dbErrorText } from '../lib/dbError';
 import { supabase } from '../lib/supabaseClient';
 import { ExplanationBox, ResultBanner } from './QuizParts';
 import { FeSession } from './DailyQuestion';
-import { EXAM_NAME as FE_EXAM_NAME, useFeDecks, type FeDeckKey } from '../hooks/useDailyQuestion';
+import { useFeDecks, type FeDeckKey } from '../hooks/useDailyQuestion';
 import ChapterFrame, { CENTER_PANEL, LIST_GROUP, LIST_GROUP_HEADING, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
 import { PageSkeleton } from './Skeleton';
 import { FiCheckSquare, FiCheck, FiX, FiPlus, FiEdit2, FiTrash2, FiTool, FiArrowLeft, FiRefreshCw, FiHelpCircle, FiInbox, FiChevronRight, FiCheckCircle, FiXCircle, FiImage } from 'react-icons/fi';
@@ -14,6 +14,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useUserProfile } from '../hooks/useUserProfile';
 import { acceptedAnswers, isFillBlankCorrect } from '../lib/fillBlank';
 import { toast } from 'sonner';
+import { useT } from '../i18n';
 // 写真から問題を作る（管理者モードで開いたときだけ読み込む）
 const QuizFromPhotos = lazy(() => import('./QuizFromPhotos'));
 
@@ -67,6 +68,9 @@ const shuffle = <T,>(items: T[]): T[] => {
 type View = 'subjects' | 'session' | 'result';
 
 const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
+  const tr = useT();
+  // 学生が見る問題集の名前（管理者モードの画面は日本語のまま）
+  const setLabel = (s: QuestionSet) => tr.quiz.setLabels[s];
   const queryClient = useQueryClient();
 
   // --- 管理者モード ---
@@ -362,7 +366,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
 
   const selectedDeck = decks.find(d => d.key === selectedDeckKey);
   const selectedSubjectName = selectedDeck
-    ? `${selectedDeck.subjectName}（${QUESTION_SET_LABELS[selectedDeck.questionSet]}）`
+    ? tr.quiz.sessionTitle(selectedDeck.subjectName, setLabel(selectedDeck.questionSet))
     : '';
   const currentQuestion = sessionQuestions[currentIndex];
   const correctCount = results.filter(Boolean).length;
@@ -392,11 +396,11 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
   return (
     <div>
       <ChapterFrame
-        title="テスト対策"
+        title={tr.quiz.title}
         bare={isSubjectList}
         meta={isAdminMode
           ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400 text-slate-900 text-xs font-bold"><FiTool size={12} />管理者モード</span>
-          : isSubjectList ? <span>問題集 <span className="font-bold text-fg">{decks.length + feDecks.length}</span>セット</span> : undefined}
+          : isSubjectList ? <span>{tr.quiz.deckCountPre}<span className="font-bold text-fg">{decks.length + feDecks.length}</span></span> : undefined}
         actions={userRole === 'admin' && adminToggle}
       >
         <div className="w-full flex flex-col gap-6">
@@ -620,16 +624,16 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                 <div className={PAGE_GRID}>
                   <aside className={SIDE_WIDGET}>
                     <div className="px-4 sm:px-5 py-4 border-b border-line">
-                      <p className={SIDE_TITLE}>問題集の概要</p>
+                      <p className={SIDE_TITLE}>{tr.quiz.overview}</p>
                       <dl className="mt-2 grid grid-cols-[1fr_auto] gap-y-1.5 text-sm">
-                        <dt className="text-fg-muted">科目</dt>
+                        <dt className="text-fg-muted">{tr.quiz.subject}</dt>
                         <dd className="font-bold text-fg text-right">{new Set(decks.map(d => d.subjectId)).size}</dd>
-                        <dt className="text-fg-muted">問題の合計</dt>
-                        <dd className="font-bold text-fg text-right">{decks.reduce((n, d) => n + d.questions.length, 0)}問</dd>
+                        <dt className="text-fg-muted">{tr.quiz.total}</dt>
+                        <dd className="font-bold text-fg text-right">{decks.reduce((n, d) => n + d.questions.length, 0)}</dd>
                       </dl>
                     </div>
                     <p className="px-4 sm:px-5 py-4 text-sm text-fg-muted leading-relaxed">
-                      問題集を選ぶと、1問ずつ答えと解説を確認しながら進められます。
+                      {tr.quiz.overviewBody}
                     </p>
                   </aside>
 
@@ -640,8 +644,8 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                       <section className={LIST_GROUP}>
                         <h3 className={LIST_GROUP_HEADING}>
                           <span className="w-1 h-4 rounded-full bg-accent" aria-hidden="true" />
-                          {FE_EXAM_NAME}
-                          <span className="text-sm font-normal text-fg-muted">{feDecks.length}セット</span>
+                          {tr.daily.examName}
+                          <span className="text-sm font-normal text-fg-muted">{tr.quiz.sets(feDecks.length)}</span>
                         </h3>
                         <ul className="flex flex-col">
                           {feDecks.map(deck => (
@@ -653,15 +657,15 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                                 <FiHelpCircle className="text-accent flex-shrink-0" size={22} />
                                 <span className="flex-1 min-w-0">
                                   <span className={`inline-block text-xs px-1.5 py-0.5 rounded border ${QUESTION_SET_BADGE_CLASSES.past_exam}`}>
-                                    {QUESTION_SET_LABELS.past_exam}
+                                    {setLabel('past_exam')}
                                   </span>
                                   <span className="block mt-1 text-base font-bold text-fg leading-snug truncate">{deck.title}</span>
                                   <span className="block mt-0.5 text-sm text-fg-muted truncate">
-                                    {deck.questions.length}問{deck.status && `・${deck.status}`}
+                                    {tr.quiz.questions(deck.questions.length)}{deck.status && `${tr.common.sep}${deck.status}`}
                                   </span>
                                 </span>
                                 <span className="flex-shrink-0 inline-flex items-center gap-1 h-9 px-3 rounded-full bg-accent-soft text-accent group-hover:bg-accent-solid group-hover:text-on-accent transition-colors">
-                                  <span className="pill-text text-sm font-bold">始める</span>
+                                  <span className="pill-text text-sm font-bold">{tr.quiz.start}</span>
                                   <FiChevronRight size={16} />
                                 </span>
                               </button>
@@ -673,7 +677,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                     {decks.length === 0 ? (feDecks.length > 0 ? null : (
                       <div className="text-center py-16 px-4">
                         <FiInbox size={28} className="mx-auto text-fg-subtle mb-2" />
-                        <p className="text-fg-muted text-sm">まだ出題できる科目はありません</p>
+                        <p className="text-fg-muted text-sm">{tr.quiz.noSubjects}</p>
                       </div>
                     )) : (
                       Array.from(new Map(decks.map(d => [d.subjectId, d.subjectName])).entries()).map(([subjectId, subjectName]) => {
@@ -684,7 +688,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                             <h3 className={LIST_GROUP_HEADING}>
                               <span className="w-1 h-4 rounded-full bg-accent" aria-hidden="true" />
                               {subjectName}
-                              <span className="text-sm font-normal text-fg-muted">{subjectDecks.length}セット</span>
+                              <span className="text-sm font-normal text-fg-muted">{tr.quiz.sets(subjectDecks.length)}</span>
                             </h3>
                             <ul className="flex flex-col">
                               {subjectDecks.map(deck => (
@@ -696,15 +700,15 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                                     <FiHelpCircle className="text-accent flex-shrink-0" size={22} />
                                     <span className="flex-1 min-w-0">
                                       <span className={`inline-block text-xs px-1.5 py-0.5 rounded border ${QUESTION_SET_BADGE_CLASSES[deck.questionSet]}`}>
-                                        {QUESTION_SET_LABELS[deck.questionSet]}
+                                        {setLabel(deck.questionSet)}
                                       </span>
                                       <span className="block mt-1 text-base font-bold text-fg leading-snug truncate">
-                                        {subjectName}の{QUESTION_SET_LABELS[deck.questionSet]}
+                                        {tr.quiz.deckTitle(subjectName, setLabel(deck.questionSet))}
                                       </span>
-                                      <span className="block mt-0.5 text-sm text-fg-muted">{deck.questions.length}問</span>
+                                      <span className="block mt-0.5 text-sm text-fg-muted">{tr.quiz.questions(deck.questions.length)}</span>
                                     </span>
                                     <span className="flex-shrink-0 inline-flex items-center gap-1 h-9 px-3 rounded-full bg-accent-soft text-accent group-hover:bg-accent-solid group-hover:text-on-accent transition-colors">
-                                      <span className="pill-text text-sm font-bold">始める</span>
+                                      <span className="pill-text text-sm font-bold">{tr.quiz.start}</span>
                                       <FiChevronRight size={16} />
                                     </span>
                                   </button>
@@ -722,8 +726,8 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
               {view === 'session' && currentQuestion && (
                 <div className="flex flex-col gap-3 sm:gap-6 w-full max-w-xl mx-auto">
                   <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between">
-                    <button onClick={backToSubjects} className="flex items-center gap-1 text-xs! sm:text-sm! text-fg-muted hover:text-accent transition-colors flex-shrink-0">
-                      <FiArrowLeft size={12} /> 科目選択に戻る
+                    <button onClick={backToSubjects} className="flex items-center gap-1 min-h-6 text-xs! sm:text-sm! text-fg-muted hover:text-accent transition-colors flex-shrink-0">
+                      <FiArrowLeft size={12} /> {tr.quiz.back}
                     </button>
                     <span className="text-xs sm:text-sm font-medium text-fg-muted truncate">{selectedSubjectName} ({currentIndex + 1} / {sessionQuestions.length})</span>
                   </div>
@@ -735,7 +739,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                           <img
                             key={i}
                             src={url}
-                            alt="問題画像"
+                            alt={tr.quiz.imageAlt}
                             className="max-h-40 sm:max-h-56 w-full max-w-full rounded-lg object-contain mx-auto"
                           />
                         ))}
@@ -780,7 +784,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                           <ResultBanner correct={currentQuestion.choices?.[selectedChoiceIndex] === currentQuestion.answer} />
                           {currentQuestion.explanation && <ExplanationBox explanation={currentQuestion.explanation} />}
                           <Button onClick={handleNextQuestion} size="md" color="brand" rightSection={<FiChevronRight size={16} />}>
-                            {currentIndex + 1 >= sessionQuestions.length ? '結果を見る' : '次の問題へ'}
+                            {currentIndex + 1 >= sessionQuestions.length ? tr.quiz.seeResult : tr.quiz.next}
                           </Button>
                         </>
                       )}
@@ -796,8 +800,8 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                         }}
                       >
                         <TextInput
-                          aria-label="答え"
-                          placeholder="答えを入力"
+                          aria-label={tr.quiz.answer}
+                          placeholder={tr.quiz.answerPlaceholder}
                           size="md"
                           value={fbInput}
                           onChange={(e) => setFbInput(e.currentTarget.value)}
@@ -809,8 +813,8 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                           enterKeyHint="done"
                         />
                         <Group grow>
-                          <Button type="button" variant="outline" color="gray" onClick={() => { setFbInput(''); setFrAnswered(false); }}>わからない</Button>
-                          <Button type="submit" color="brand" disabled={!fbInput.trim()}>答え合わせ</Button>
+                          <Button type="button" variant="outline" color="gray" onClick={() => { setFbInput(''); setFrAnswered(false); }}>{tr.quiz.dontKnow}</Button>
+                          <Button type="submit" color="brand" disabled={!fbInput.trim()}>{tr.quiz.check}</Button>
                         </Group>
                       </form>
                     ) : (
@@ -819,40 +823,40 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                         <div className="rounded-xl border border-line bg-surface px-4 py-3 text-sm sm:text-base space-y-1">
                           {fbInput.trim() && (
                             <p className="break-words">
-                              <span className="text-fg-muted">あなたの答え：</span>
+                              <span className="text-fg-muted">{tr.quiz.yourAnswer}</span>
                               <span className={`font-semibold ${frAnswered ? 'text-accent' : 'text-down line-through'}`}>{fbInput}</span>
                             </p>
                           )}
                           <p className="break-words">
-                            <span className="text-fg-muted">正解：</span>
+                            <span className="text-fg-muted">{tr.quiz.correctAnswer}</span>
                             <span className="font-semibold text-accent">{acceptedAnswers(currentQuestion.answer).join('／')}</span>
                           </p>
                         </div>
                         {/* 自動の判定が厳しすぎたとき（言い換え・つづりの細かな違いなど）に、自分で正解にできる */}
                         {!frAnswered && fbInput.trim() && (
                           <button type="button" onClick={() => setFrAnswered(true)} className="self-center text-sm font-semibold text-link hover:underline">
-                            合っていたので正解にする
+                            {tr.quiz.markCorrect}
                           </button>
                         )}
                         {currentQuestion.explanation && <ExplanationBox explanation={currentQuestion.explanation} />}
                         <Button onClick={handleNextQuestion} size="md" color="brand" rightSection={<FiChevronRight size={16} />}>
-                          {currentIndex + 1 >= sessionQuestions.length ? '結果を見る' : '次の問題へ'}
+                          {currentIndex + 1 >= sessionQuestions.length ? tr.quiz.seeResult : tr.quiz.next}
                         </Button>
                       </div>
                     )
                   ) : !isAnswerRevealed ? (
-                    <Button onClick={() => setIsAnswerRevealed(true)} size="md" color="brand">答えを見る</Button>
+                    <Button onClick={() => setIsAnswerRevealed(true)} size="md" color="brand">{tr.quiz.reveal}</Button>
                   ) : frAnswered === null ? (
                     <Group grow>
-                      <Button onClick={() => handleFreeResponseAnswer(false)} color="red" variant="outline" leftSection={<FiX size={16} />}>不正解</Button>
-                      <Button onClick={() => handleFreeResponseAnswer(true)} color="green" leftSection={<FiCheck size={16} />}>正解</Button>
+                      <Button onClick={() => handleFreeResponseAnswer(false)} color="red" variant="outline" leftSection={<FiX size={16} />}>{tr.quiz.incorrect}</Button>
+                      <Button onClick={() => handleFreeResponseAnswer(true)} color="green" leftSection={<FiCheck size={16} />}>{tr.quiz.correct}</Button>
                     </Group>
                   ) : (
                     <div className="flex flex-col gap-2 sm:gap-4">
                       <ResultBanner correct={frAnswered} />
                       {currentQuestion.explanation && <ExplanationBox explanation={currentQuestion.explanation} />}
                       <Button onClick={handleNextQuestion} size="md" color="brand" rightSection={<FiChevronRight size={16} />}>
-                        {currentIndex + 1 >= sessionQuestions.length ? '結果を見る' : '次の問題へ'}
+                        {currentIndex + 1 >= sessionQuestions.length ? tr.quiz.seeResult : tr.quiz.next}
                       </Button>
                     </div>
                   )}
@@ -862,11 +866,11 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
               {view === 'result' && (
                 <div className="flex flex-col items-center gap-6 w-full max-w-xl mx-auto text-center">
                   <FiCheckSquare className="text-accent" size={40} />
-                  <h3 className="text-2xl font-bold text-fg">{selectedSubjectName} の結果</h3>
-                  <p className="text-3xl font-bold text-accent">{correctCount} / {sessionQuestions.length} 問正解</p>
+                  <h3 className="text-2xl font-bold text-fg">{tr.quiz.resultTitle(selectedSubjectName)}</h3>
+                  <p className="text-3xl font-bold text-accent">{tr.quiz.score(correctCount, sessionQuestions.length)}</p>
                   <Group grow className="w-full">
-                    <Button onClick={backToSubjects} variant="outline" color="gray" leftSection={<FiArrowLeft size={16} />}>科目選択に戻る</Button>
-                    <Button onClick={restartSession} color="brand" leftSection={<FiRefreshCw size={16} />}>もう一度</Button>
+                    <Button onClick={backToSubjects} variant="outline" color="gray" leftSection={<FiArrowLeft size={16} />}>{tr.quiz.back}</Button>
+                    <Button onClick={restartSession} color="brand" leftSection={<FiRefreshCw size={16} />}>{tr.quiz.again}</Button>
                   </Group>
                 </div>
               )}
