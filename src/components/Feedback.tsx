@@ -5,8 +5,10 @@ import { supabase } from '../lib/supabaseClient';
 import ChapterFrame, { CENTER_PANEL, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
 import { FiSend, FiInfo } from 'react-icons/fi';
 import { Textarea, Button } from '@mantine/core';
+import { useT } from '../i18n';
 
 const Feedback = () => {
+  const tr = useT();
   const [content, setContent] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -30,27 +32,27 @@ const Feedback = () => {
 
       if (error) throw error;
 
-      setMessage({ type: 'success', text: '貴重なご意見ありがとうございます！送信が完了しました。' });
+      setMessage({ type: 'success', text: tr.feedback.thanks });
       setContent(''); // フォームをクリア
     } catch (error) {
       console.error('Feedback submission error:', error);
-      setMessage({ type: 'error', text: '送信に失敗しました。時間をおいて再度お試しください。' });
+      setMessage({ type: 'error', text: tr.feedback.failed });
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <ChapterFrame title="ご意見・ご要望" bare>
+    <ChapterFrame title={tr.feedback.title} bare>
       <div className={PAGE_GRID}>
         {/* 右の列: 送信について */}
         <aside className={`${SIDE_WIDGET} px-4 sm:px-5 py-4`}>
-          <p className={`${SIDE_TITLE} flex items-center gap-1.5`}><FiInfo size={16} />送信について</p>
+          <p className={`${SIDE_TITLE} flex items-center gap-1.5`}><FiInfo size={16} />{tr.feedback.about}</p>
           <ul className="mt-2 space-y-2 text-sm text-fg-muted leading-relaxed list-disc pl-4">
-            <li>内容は開発者だけが確認します。</li>
-            <li>ログイン中のアカウントと一緒に送信されます。</li>
-            <li>個別の返信はできません。</li>
-            <li>不具合の報告は「どの画面で」「何をしたら」「どうなったか」を書いてもらえると助かります。</li>
+            <li>{tr.feedback.note1}</li>
+            <li>{tr.feedback.note2}</li>
+            <li>{tr.feedback.note3}</li>
+            <li>{tr.feedback.note4}</li>
           </ul>
         </aside>
 
@@ -59,20 +61,20 @@ const Feedback = () => {
           <form onSubmit={handleSubmit} className="px-4 sm:px-5 py-5">
             {/* ページ名（ご意見・ご要望）と同じ見出しは置かず、何を書けばよいかだけ添える */}
             <p className="text-[15px] text-fg-muted leading-relaxed">
-              アイデア、不具合の報告、追加してほしい機能など、自由にお書きください。
+              {tr.feedback.lead}
             </p>
             <Textarea
               className="mt-3"
-              placeholder="例：〇〇の機能が使いにくい。△△の機能を追加してほしい。"
+              placeholder={tr.feedback.placeholder}
               minRows={6}
               autosize
               value={content}
               onChange={(e) => setContent(e.currentTarget.value)}
               disabled={isSubmitting}
-              aria-label="ご意見・ご要望"
+              aria-label={tr.feedback.title}
             />
             <div className="mt-3 flex items-center justify-between gap-3">
-              <span className="text-xs text-fg-subtle">{content.trim().length}文字</span>
+              <span className="text-xs text-fg-subtle">{tr.feedback.chars(content.trim().length)}</span>
               <Button
                 type="submit"
                 color="brand"
@@ -80,7 +82,7 @@ const Feedback = () => {
                 disabled={!content.trim()}
                 leftSection={<FiSend />}
               >
-                送信する
+                {tr.feedback.send}
               </Button>
             </div>
           </form>

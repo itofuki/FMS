@@ -12,10 +12,11 @@ import { FiRefreshCw, FiEdit2 } from 'react-icons/fi';
 import { supabase } from '../lib/supabaseClient';
 import { getLmsSession } from '../lib/lms';
 import { syncLmsCoursesNow } from '../hooks/useLmsCourseSync';
-import { fetchCourseOptions } from '../lib/courses';
-import { WEEKDAYS, WEEKDAY_LABELS, type Weekday } from '../lib/schedule';
+import { courseLabel, fetchCourseOptions } from '../lib/courses';
+import { WEEKDAYS, type Weekday } from '../lib/schedule';
 import { Link } from 'react-router-dom';
 import { Switch } from './ui/SettingControls';
+import { dictOf, useLang, useT, weekdayShort, type Lang } from '../i18n';
 
 type Course = { course_id: number; name: string; fullname: string; wday: Weekday | null; periods: number[] | null; teachers: string[]; attendance_id: number | null };
 type CourseSetting = { course_id: number; wday: Weekday | null; periods: number[] | null; classroom: string | null; hidden: boolean };
@@ -40,10 +41,12 @@ const baseOf = (c: Course, defaults: CourseDefault[], myCode: string | null): Ba
   };
 };
 
-const formatSlot = (wday: Weekday | null, periods: number[] | null) =>
-  wday && periods?.length ? `${WEEKDAY_LABELS[wday]}曜 ${periods.join('・')}限` : null;
+const formatSlot = (wday: Weekday | null, periods: number[] | null, lang: Lang) =>
+  wday && periods?.length ? dictOf(lang).courseSettings.slot(weekdayShort(lang, WEEKDAYS.indexOf(wday) + 1), periods.join(lang === 'en' ? ',' : '・')) : null;
 
 export default function LmsCourseSettings({ userId, onChanged }: { userId: string; onChanged?: () => void }) {
+  const tr = useT();
+  const lang = useLang();
   const [courses, setCourses] = useState<Course[] | null>(null);
   const [settings, setSettings] = useState<Record<number, CourseSetting>>({});
   const [editing, setEditing] = useState<number | null>(null);
@@ -75,7 +78,7 @@ export default function LmsCourseSettings({ userId, onChanged }: { userId: strin
     const { error } = await supabase.from('profiles').upsert({ user_id: userId, course_code: code }, { onConflict: 'user_id' });
     if (error) {
       setMyCode(prev);
-      toast.error(`保存できませんでした: ${error.message}`);
+      toast.error(tr.courseSettings.saveFailed(error.message));
       return;
     }
     onChanged?.();
@@ -84,8 +87,8 @@ export default function LmsCourseSettings({ userId, onChanged }: { userId: strin
   const courseSelect = (
     <div className="flex items-center justify-between gap-4">
       <div className="min-w-0">
-        <label htmlFor="my-course" className="block text-[15px] font-medium text-fg">あなたのコース</label>
-        <p className="mt-0.5 text-[13px] text-fg-muted leading-snug">コースごとの時限・教室の既定に使います</p>
+        <label htmlFor="my-course" className="block text-[15px] font-medium text-fg">{tr.courseSettings.myCourse}</label>
+        <p className="mt-0.5 text-[13px] text-fg-muted leading-snug">{tr.courseSettings.myCourseHint}</p>
       </div>
       <select
         id="my-course"
@@ -93,8 +96,8 @@ export default function LmsCourseSettings({ userId, onChanged }: { userId: strin
         onChange={(e) => saveCourse(e.target.value || null)}
         className="h-9 bg-surface border border-line-strong rounded-md px-2 text-sm text-fg"
       >
-        <option value="">未設定</option>
-        {courseOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+        <option value="">{tr.courseSettings.unset}</option>
+        {courseOptions.map((o) => <option key={o.code} value={o.code}>{courseLabel(o.code, lang)}</option>)}
       </select>
     </div>
   );
@@ -107,9 +110,9 @@ export default function LmsCourseSettings({ userId, onChanged }: { userId: strin
       await syncLmsCoursesNow();
       await load();
       onChanged?.();
-      toast.success('LMS からコースを取り込みました');
+      toast.success(tr.courseSettings.imported);
     } catch (e) {
-      toast.error(`取り込めませんでした: ${e instanceof Error ? e.message : String(e)}（LMS 連携から再ログインしてください）`);
+      toast.error(tr.courseSettings.importFailed(e instanceof Error ? e.message : String(e)));
     } finally {
       setSyncing(false);
     }
@@ -126,26 +129,26 @@ export default function LmsCourseSettings({ userId, onChanged }: { userId: strin
     });
     if (error) {
       setSettings((prev) => ({ ...prev, [courseId]: current }));
-      toast.error(`保存できませんでした: ${error.message}`);
+      toast.error(tr.courseSettings.saveFailed(error.message));
       return;
     }
     setEditing(null);
     onChanged?.();
-    if (!quiet) toast.success('保存しました。時間割に反映されます。');
+    if (!quiet) toast.success(tr.courseSettings.saved);
   };
 
-  if (courses === null) return <p className="text-sm text-fg-muted">読み込み中...</p>;
+  if (courses === null) return <p className="text-sm text-fg-muted">{tr.courseSettings.loading}</p>;
 
   if (courses.length === 0) {
     return (
       <div className="space-y-3">
         {!hasLms && (
-          <p className="text-sm text-fg-muted">LMS に再ログインすると、コースを取り込めます。</p>
+          <p className="text-sm text-fg-muted">{tr.courseSettings.reloginToImport}</p>
         )}
         {hasLms && (
           <button type="button" onClick={resync} disabled={syncing} className="inline-flex items-center gap-2 h-10 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors disabled:opacity-50">
             <FiRefreshCw size={15} className={syncing ? 'motion-safe:animate-spin' : ''} aria-hidden="true" />
-            <span className="text-sm font-bold">{syncing ? '取り込み中...' : 'LMS からコースを取り込む'}</span>
+            <span className="text-sm font-bold">{syncing ? tr.courseSettings.importing : tr.courseSettings.import}</span>
           </button>
         )}
       </div>
@@ -166,11 +169,11 @@ export default function LmsCourseSettings({ userId, onChanged }: { userId: strin
             return (
               <li key={c.course_id} className="px-4 py-3">
                 <p className="text-[15px] font-medium leading-snug text-fg-subtle">{c.name}</p>
-                <p className="mt-0.5 text-[13px] text-fg-subtle">授業ではありません（時間割に出ません）</p>
+                <p className="mt-0.5 text-[13px] text-fg-subtle">{tr.courseSettings.notAClass}</p>
               </li>
             );
           }
-          const slot = decided ? formatSlot(base.wday, base.periods) : formatSlot(s?.wday ?? null, s?.periods ?? null);
+          const slot = decided ? formatSlot(base.wday, base.periods, lang) : formatSlot(s?.wday ?? null, s?.periods ?? null, lang);
           const hidden = s?.hidden ?? false;
           return (
             <li key={c.course_id} className="px-4 py-3">
@@ -179,20 +182,20 @@ export default function LmsCourseSettings({ userId, onChanged }: { userId: strin
                   <p className={`text-[15px] font-medium leading-snug ${hidden ? 'text-fg-subtle line-through' : 'text-fg'}`}>{c.name}</p>
                   <p className="mt-0.5 text-[13px] text-fg-muted flex flex-wrap gap-x-2">
                     {slot
-                      ? <span>{slot}{!decided && <span className="text-fg-subtle">（自分で入力）</span>}</span>
-                      : <span className="text-warn font-semibold">曜日・時限が未設定</span>}
-                    {base.classroom && <span>教室 {base.classroom}</span>}
+                      ? <span>{slot}{!decided && <span className="text-fg-subtle">{tr.courseSettings.selfEntered}</span>}</span>
+                      : <span className="text-warn font-semibold">{tr.courseSettings.slotUnset}</span>}
+                    {base.classroom && <span>{tr.courseSettings.room(base.classroom)}</span>}
                   </p>
                   {/* 曜日・時限が決まらない授業だけ、自分で入れられる */}
                   {!decided && !hidden && (
-                    <button type="button" onClick={() => setEditing(editing === c.course_id ? null : c.course_id)} className="mt-1 inline-flex items-center gap-1 text-link hover:underline">
+                    <button type="button" onClick={() => setEditing(editing === c.course_id ? null : c.course_id)} className="mt-1 inline-flex items-center gap-1 min-h-6 text-link hover:underline">
                       <FiEdit2 size={12} aria-hidden="true" />
                       {/* Mantine の CSS が button の文字の大きさを上書きするため、span で指定する */}
-                      <span className="text-[13px] font-semibold">{editing === c.course_id ? '閉じる' : slot ? '曜日・時限を直す' : '曜日・時限を入れる'}</span>
+                      <span className="text-[13px] font-semibold">{editing === c.course_id ? tr.courseSettings.close : slot ? tr.courseSettings.fixSlot : tr.courseSettings.enterSlot}</span>
                     </button>
                   )}
                 </div>
-                <Switch checked={!hidden} onChange={(on) => save(c.course_id, { hidden: !on }, true)} label={`${c.name}を時間割に出す`} />
+                <Switch checked={!hidden} onChange={(on) => save(c.course_id, { hidden: !on }, true)} label={tr.courseSettings.showInTimetable(c.name)} />
               </div>
               {editing === c.course_id && <CourseEditor course={c} setting={s} onSave={(next) => save(c.course_id, next)} />}
             </li>
@@ -200,16 +203,16 @@ export default function LmsCourseSettings({ userId, onChanged }: { userId: strin
         })}
       </ul>
       <p className="text-xs text-fg-subtle">
-        右のスイッチで、時間割に出すかどうかを選べます（取っていない授業や、授業ではないコースは外してください）。
-        曜日・時限・時刻・教室は管理者が設定しています。
-        <Link to="?tab=feedback" className="ml-1 font-semibold text-link hover:underline">時間割の間違いを報告</Link>
+        {tr.courseSettings.switchHint}
+        {tr.courseSettings.adminSets}
+        <Link to="?tab=feedback" className="ml-1 font-semibold text-link hover:underline">{tr.courseSettings.report}</Link>
       </p>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-fg-subtle">1日1回、LMS から自動で取り直します。</p>
+        <p className="text-xs text-fg-subtle">{tr.courseSettings.autoResync}</p>
         {hasLms && (
           <button type="button" onClick={resync} disabled={syncing} className="inline-flex items-center gap-1.5 text-sm font-semibold text-link hover:underline disabled:opacity-50">
             <FiRefreshCw size={13} className={syncing ? 'motion-safe:animate-spin' : ''} aria-hidden="true" />
-            {syncing ? '取り込み中...' : '今すぐ取り直す'}
+            {syncing ? tr.courseSettings.importing : tr.courseSettings.resyncNow}
           </button>
         )}
       </div>
@@ -221,26 +224,28 @@ function CourseEditor({ course, setting, onSave }: { course: Course; setting?: C
   // 曜日・時限が決まらない授業だけ、自分で入れる（管理者が既定値を入れたら、そちらを使う）
   const [wday, setWday] = useState<Weekday | null>(setting?.wday ?? null);
   const [periods, setPeriods] = useState<number[]>(setting?.periods ?? []);
+  const tr = useT();
+  const lang = useLang();
   const togglePeriod = (p: number) => setPeriods((x) => (x.includes(p) ? x.filter((y) => y !== p) : [...x, p].sort()));
 
   return (
     <div className="mt-3 rounded-lg bg-surface-2 px-4 py-3 space-y-3">
-      <p className="text-xs text-fg-subtle break-all">LMS のコース名: {course.fullname}</p>
-      <p className="text-xs text-fg-muted">コース名から曜日・時限が分からず、管理者の設定もまだない授業です。分かる範囲で入れてください。</p>
+      <p className="text-xs text-fg-subtle break-all">{tr.courseSettings.lmsName(course.fullname)}</p>
+      <p className="text-xs text-fg-muted">{tr.courseSettings.unknownSlot}</p>
       <div>
-        <label htmlFor={`wday-${course.course_id}`} className="block text-sm font-semibold text-fg mb-1">曜日</label>
+        <label htmlFor={`wday-${course.course_id}`} className="block text-sm font-semibold text-fg mb-1">{tr.courseSettings.day}</label>
         <select
           id={`wday-${course.course_id}`}
           value={wday ?? ''}
           onChange={(e) => setWday((e.target.value || null) as Weekday | null)}
           className="h-9 bg-surface border border-line-strong rounded-md px-2 text-sm text-fg"
         >
-          <option value="">未設定</option>
-          {WEEKDAYS.map((d) => <option key={d} value={d}>{WEEKDAY_LABELS[d]}曜</option>)}
+          <option value="">{tr.courseSettings.unset}</option>
+          {WEEKDAYS.map((d, i) => <option key={d} value={d}>{tr.courseSettings.weekday(weekdayShort(lang, i + 1))}</option>)}
         </select>
       </div>
       <fieldset>
-        <legend className="text-sm font-semibold text-fg mb-1">時限</legend>
+        <legend className="text-sm font-semibold text-fg mb-1">{tr.courseSettings.period}</legend>
         <div className="flex flex-wrap gap-1.5">
           {[1, 2, 3, 4, 5, 6].map((p) => {
             const on = periods.includes(p);
@@ -259,7 +264,7 @@ function CourseEditor({ course, setting, onSave }: { course: Course; setting?: C
           onClick={() => onSave({ wday, periods: periods.length ? periods : null })}
           className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors"
         >
-          <span className="text-sm font-bold">保存</span>
+          <span className="text-sm font-bold">{tr.courseSettings.save}</span>
         </button>
       </div>
     </div>

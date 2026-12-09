@@ -13,7 +13,18 @@ export const COURSE_LABELS: Record<string, string> = {
   DC: 'CG（DC）',
 };
 
-export const courseLabel = (code: string | null) => (code ? COURSE_LABELS[code] ?? code : '全コース共通');
+/** 英語の画面で出すコース名 */
+const COURSE_LABELS_EN: Record<string, string> = {
+  IA: 'AI (IA)',
+  IS: 'IoT (IS)',
+  IR: 'Robotics (IR)',
+  DL: 'Planner (DL)',
+  DG: 'Programmer (DG)',
+  DC: 'CG (DC)',
+};
+
+export const courseLabel = (code: string | null, lang: 'ja' | 'en' = 'ja') =>
+  code ? (lang === 'en' ? COURSE_LABELS_EN : COURSE_LABELS)[code] ?? code : lang === 'en' ? 'All courses' : '全コース共通';
 
 export type CourseOption = { code: string; name: string };
 

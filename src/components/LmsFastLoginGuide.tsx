@@ -9,11 +9,12 @@ import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { MdOutlineExtension } from 'react-icons/md';
 import { FiExternalLink, FiShield, FiChevronRight, FiCopy, FiArrowUp, FiCheck } from 'react-icons/fi';
+import { useLang, useT, type Dict } from '../i18n';
 
 const ICON = '/images/tips/totp-autofill-icon.png';
-const STORE_URL = 'https://chromewebstore.google.com/detail/totp-autofill-2fa-code-fi/njoidnfajmpdanoolokbadcndbknhccc?hl=ja';
+const STORE_URL = 'https://chromewebstore.google.com/detail/totp-autofill-2fa-code-fi/njoidnfajmpdanoolokbadcndbknhccc';
 /** ストアの評価・レビューのページ */
-const REVIEW_URL = 'https://chromewebstore.google.com/detail/totp-autofill-2fa-code-fi/njoidnfajmpdanoolokbadcndbknhccc/reviews?hl=ja';
+const REVIEW_URL = 'https://chromewebstore.google.com/detail/totp-autofill-2fa-code-fi/njoidnfajmpdanoolokbadcndbknhccc/reviews';
 /** LMS の2段階認証のコードを入力するページ（自動入力する URL） */
 const MFA_URL = 'https://lms-tokyo.iput.ac.jp/admin/tool/mfa/auth.php';
 /** LMS の「多要素認証プレファレンス」（オーセンティケータアプリを設定するページ。Moodle の tool_mfa） */
@@ -75,16 +76,17 @@ function PinIcon() {
 // ---------------------------------------------------------------- パソコンの手順の図
 
 function StoreFigure() {
+  const tr = useT();
   return (
-    <Frame label="Chrome ウェブストアのページ">
+    <Frame label={tr.guide.storeFigure}>
       <div className="flex items-center gap-3 rounded-md bg-surface border border-line p-3">
         <img src={ICON} alt="" className="w-9 h-9" />
         <div className="min-w-0 flex-1">
-          <p className="font-bold truncate">TOTP Autofill - 2段階認証コードを…</p>
+          <p className="font-bold truncate">{tr.guide.storeName}</p>
           <p className="text-fg-subtle truncate">chromewebstore.google.com</p>
         </div>
         <Target className="flex-shrink-0">
-          <span className="inline-flex items-center h-7 px-3 rounded-full bg-[#1a73e8] text-white font-bold">Chrome に追加</span>
+          <span className="inline-flex items-center h-7 px-3 rounded-full bg-[#1a73e8] text-white font-bold">{tr.guide.addToChrome}</span>
         </Target>
       </div>
     </Frame>
@@ -97,8 +99,9 @@ function Badge({ n }: { n: number }) {
 }
 
 function PinFigure() {
+  const tr = useT();
   return (
-    <Frame label="Chrome の右上のパズルのアイコンと、拡張機能のメニューのピン">
+    <Frame label={tr.guide.pinFigure}>
       {/* Chrome の右上（アドレスバーの右端に、☆・パズル・自分のアイコン・︙ が並ぶ） */}
       <div className="flex items-center gap-1.5">
         <div className="flex-1 min-w-0 h-7 rounded-full bg-surface border border-line px-3 flex items-center justify-between text-fg-subtle">
@@ -113,7 +116,7 @@ function PinFigure() {
         <span aria-hidden="true" className="flex-shrink-0 text-fg-muted font-bold">⋮</span>
       </div>
       <div className="mt-2 ml-auto mr-8 w-56 rounded-md bg-surface border border-line shadow-sm py-1">
-        <p className="px-3 py-1 text-fg-subtle">拡張機能</p>
+        <p className="px-3 py-1 text-fg-subtle">{tr.guide.extensions}</p>
         <div className="flex items-center gap-2 px-3 py-1.5">
           <img src={ICON} alt="" className="w-4 h-4" />
           <span className="flex-1 truncate">TOTP Autofill</span>
@@ -126,38 +129,39 @@ function PinFigure() {
 }
 
 function LmsKeyFigure() {
+  const tr = useT();
   return (
-    <Frame label="LMS のオーセンティケータアプリのセットアップ画面">
+    <Frame label={tr.guide.lmsKeyFigure}>
       <div className="rounded-md bg-surface border border-line p-3">
-        <p className="font-bold">オーセンティケータアプリをセットアップする</p>
+        <p className="font-bold">{tr.guide.lmsSetupTitle}</p>
         {/* 実際の画面と同じ並び: 1. デバイス名 → 2. QR コード（の下のリンク）→ 3. 認証コード（手順 6 で使う） */}
-        <p className="mt-2.5 font-semibold">1. デバイスにデバイス名を付けます。</p>
+        <p className="mt-2.5 font-semibold">{tr.guide.lmsStep1}</p>
         <div className="mt-1 flex items-center gap-2">
-          <span className="w-16 flex-shrink-0 text-fg-muted">デバイス名</span>
+          <span className="w-16 flex-shrink-0 text-fg-muted">{tr.guide.deviceName}</span>
           <Badge n={1} />
-          <Target className="flex-1 min-w-0"><span className={FIELD}>パソコン</span></Target>
+          <Target className="flex-1 min-w-0"><span className={FIELD}>{tr.guide.deviceExample}</span></Target>
         </div>
-        <p className="mt-3 font-semibold">2. 認証アプリでQRコードをスキャンします。</p>
+        <p className="mt-3 font-semibold">{tr.guide.lmsStep2}</p>
         <div className="mt-1.5 flex items-center gap-3">
           {/* QR コードのかわりの模様 */}
           <span aria-hidden="true" className="flex-shrink-0 w-10 h-10 rounded-sm border-4 border-double border-fg-muted bg-[repeating-linear-gradient(45deg,var(--color-fg-subtle)_0_3px,transparent_3px_6px)]" />
           <Badge n={2} />
-          <Target><span className="px-1 text-link font-semibold">または手動で詳細を入力する</span></Target>
+          <Target><span className="px-1 text-link font-semibold">{tr.guide.enterManually}</span></Target>
         </div>
         {/* リンクを押すと、下に表が出る（秘密鍵・アカウント・モード）。例の鍵は架空のもの */}
         <div className="mt-2 sm:ml-[3.25rem] rounded border border-line divide-y divide-line">
           <div className="flex items-center gap-2 px-2 py-1.5">
-            <span className="w-14 flex-shrink-0 text-fg-muted">秘密鍵:</span>
+            <span className="w-14 flex-shrink-0 text-fg-muted">{tr.guide.secretKey}</span>
             <Target><span className="inline-flex items-center h-6 px-1.5 rounded bg-accent-soft font-mono italic tracking-wider whitespace-nowrap">XXXX XXXX XXXX XXXX</span></Target>
           </div>
           {/* 秘密鍵をなぞって選び、コピーする */}
           <div className="flex items-center gap-1.5 px-2 py-1.5 bg-accent-soft/60">
             <Badge n={3} />
             <FiArrowUp size={13} className="text-accent" aria-hidden="true" />
-            <span className="inline-flex items-center gap-1 font-bold text-accent"><FiCopy size={13} aria-hidden="true" />なぞって選び、コピー（Ctrl + C）</span>
+            <span className="inline-flex items-center gap-1 font-bold text-accent"><FiCopy size={13} aria-hidden="true" />{tr.guide.selectCopy}</span>
           </div>
           <div className="flex items-center gap-2 px-2 py-1.5 text-fg-muted">
-            <span className="w-14 flex-shrink-0">モード:</span><span>時間ベース</span>
+            <span className="w-14 flex-shrink-0">{tr.guide.mode}</span><span>{tr.guide.timeBased}</span>
           </div>
         </div>
       </div>
@@ -166,32 +170,34 @@ function LmsKeyFigure() {
 }
 
 function AddFigure() {
+  const tr = useT();
   return (
-    <Frame label="拡張機能を開いて「アカウントを追加」を押すところ">
+    <Frame label={tr.guide.addFigure}>
       <AddressBar text="lms-tokyo.iput.ac.jp"><img src={ICON} alt="" className="w-4 h-4" /></AddressBar>
       <Popup>
-        <Target className="block"><span className={BUTTON}>＋ アカウントを追加</span></Target>
+        <Target className="block"><span className={BUTTON}>＋ {tr.guide.addAccount}</span></Target>
       </Popup>
     </Frame>
   );
 }
 
 function KeyFigure() {
+  const tr = useT();
   return (
-    <Frame label="アカウントを追加する画面（URL の欄の右端のボタンで、入れる URL をコピーできる）">
+    <Frame label={tr.guide.keyFigure}>
       <div className="rounded-md bg-surface border border-line">
-        <div className="px-3 py-2 border-b border-line font-bold">アカウントを追加</div>
+        <div className="px-3 py-2 border-b border-line font-bold">{tr.guide.addAccount}</div>
         <div className="p-3 space-y-2.5">
           <div>
-            <p className="font-semibold mb-1">TOTPシークレットキー</p>
+            <p className="font-semibold mb-1">{tr.guide.totpSecret}</p>
             <Target className="block"><span className={`${FIELD} font-mono tracking-wider`}>XXXX XXXX XXXX XXXX</span></Target>
           </div>
           <div>
-            <p className="font-semibold mb-1">自動入力するページのURL</p>
+            <p className="font-semibold mb-1">{tr.guide.autofillUrl}</p>
             {/* 入れる URL。図の中でも、右端のボタンで実際にコピーできる */}
             <Target className="block select-text"><CopyField value={MFA_URL} /></Target>
           </div>
-          <Target className="block"><span className={BUTTON}>保存</span></Target>
+          <Target className="block"><span className={BUTTON}>{tr.guide.save}</span></Target>
         </div>
       </div>
     </Frame>
@@ -199,8 +205,9 @@ function KeyFigure() {
 }
 
 function CopyFigure() {
+  const tr = useT();
   return (
-    <Frame label="拡張機能のコードを押してコピーし、LMS の認証コードに貼り付けるところ">
+    <Frame label={tr.guide.copyFigure}>
       <Popup>
         <Target className="block">
           <span className="flex items-center gap-2 rounded-md border border-line px-2 py-1.5">
@@ -210,22 +217,23 @@ function CopyFigure() {
         </Target>
       </Popup>
       <div className="mt-3 rounded-md bg-surface border border-line p-3">
-        <p className="font-semibold mb-1">認証コード</p>
+        <p className="font-semibold mb-1">{tr.guide.verificationCode}</p>
         <span className="flex items-center h-7 px-2 rounded-md border border-line bg-surface-2 text-fg font-bold tracking-[0.2em] tabular-nums">139592</span>
-        <Target className="block mt-2.5"><span className="flex items-center justify-center h-8 rounded-md bg-accent-solid text-on-accent font-bold">変更を保存する</span></Target>
+        <Target className="block mt-2.5"><span className="flex items-center justify-center h-8 rounded-md bg-accent-solid text-on-accent font-bold">{tr.guide.saveChanges}</span></Target>
       </div>
     </Frame>
   );
 }
 
 function DoneFigure() {
+  const tr = useT();
   return (
-    <Frame label="コードが自動で入った2段階認証の画面">
+    <Frame label={tr.guide.doneFigure}>
       <div className="rounded-md bg-surface border border-line p-3">
-        <p className="font-bold">2段階認証</p>
-        <p className="mt-2 font-semibold mb-1">確認コード</p>
+        <p className="font-bold">{tr.guide.twoStep}</p>
+        <p className="mt-2 font-semibold mb-1">{tr.guide.confirmCode}</p>
         <span className="flex items-center h-8 px-2 rounded-md border-2 border-accent text-base font-bold tracking-[0.3em] tabular-nums">139592</span>
-        <p className="mt-1.5 text-accent font-semibold">自動で入ります。あとは送信するだけ</p>
+        <p className="mt-1.5 text-accent font-semibold">{tr.guide.autoFilled}</p>
       </div>
     </Frame>
   );
@@ -240,7 +248,7 @@ function Path({ items }: { items: ReactNode[] }) {
       {items.map((item, i) => (
         <span key={i} className="inline-flex items-center gap-1">
           {i > 0 && <FiChevronRight size={14} className="text-fg-subtle" aria-label="→" />}
-          <span className="inline-flex items-center gap-1 h-6 px-2 rounded border border-line bg-surface-2 text-[13px] font-semibold text-fg whitespace-nowrap">{item}</span>
+          <span className="inline-flex items-center gap-1 min-h-6 py-0.5 px-2 rounded border border-line bg-surface-2 text-[13px] font-semibold text-fg">{item}</span>
         </span>
       ))}
     </span>
@@ -249,15 +257,16 @@ function Path({ items }: { items: ReactNode[] }) {
 
 /** 文字列と、それをコピーするボタン（拡張機能の画面に貼り付けるもの） */
 function CopyField({ value }: { value: string }) {
+  const tr = useT();
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
-      toast.success('コピーしました');
+      toast.success(tr.guide.copied);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error('コピーできませんでした。URL をなぞって選び、コピーしてください。');
+      toast.error(tr.guide.copyFailed);
     }
   };
   // よくある形: 読み取り専用の入力欄と、右端のコピーのアイコン（押すとチェックの印に変わる）。欄を押すと全体が選ばれる。
@@ -268,15 +277,15 @@ function CopyField({ value }: { value: string }) {
         type="text"
         readOnly
         value={value}
-        aria-label="LMS の2段階認証のページの URL"
+        aria-label={tr.guide.mfaUrlLabel}
         onFocus={(e) => e.currentTarget.select()}
         className="block w-full h-7 pl-2 pr-8 rounded-md border border-accent bg-accent-soft text-xs font-semibold text-accent truncate focus:outline-none"
       />
       <button
         type="button"
         onClick={copy}
-        aria-label={copied ? 'コピーしました' : 'URL をコピー'}
-        title={copied ? 'コピーしました' : 'コピー'}
+        aria-label={copied ? tr.guide.copied : tr.guide.copyUrl}
+        title={copied ? tr.guide.copied : tr.guide.copy}
         className="absolute right-0.5 top-0.5 w-6 h-6 rounded flex items-center justify-center text-accent hover:bg-surface transition-colors"
       >
         {copied ? <FiCheck size={14} aria-hidden="true" /> : <FiCopy size={14} aria-hidden="true" />}
@@ -292,8 +301,11 @@ function Note({ children }: { children: ReactNode }) {
 
 /** ほかのサイトを開くリンク（ふつうのリンクと同じく、リンクの色＋下線。別のタブで開く印を付ける） */
 function OpenLink({ href, children }: { href: string; children: ReactNode }) {
+  // ストアのページは、画面と同じ言語で開く
+  const lang = useLang();
+  const url = href.startsWith('https://chromewebstore.google.com/') ? `${href}?hl=${lang}` : href;
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer"
+    <a href={url} target="_blank" rel="noopener noreferrer"
       className="mt-1 inline-flex items-center gap-1 text-[15px] font-semibold text-link underline underline-offset-4 decoration-1 hover:decoration-2">
       {children}
       <FiExternalLink size={14} aria-hidden="true" />
@@ -303,65 +315,68 @@ function OpenLink({ href, children }: { href: string; children: ReactNode }) {
 
 type Step = { title: ReactNode; action?: ReactNode; path?: ReactNode[]; note?: ReactNode; figure?: ReactNode };
 
-const PC_STEPS: Step[] = [
+/** 図の中の太字（手順の題名のうち強調するところ） */
+const bold = ([pre, b, post]: readonly string[]) => <>{pre}<b>{b}</b>{post}</>;
+
+const pcSteps = (tr: Dict): Step[] => [
   {
-    title: <>ストアを開いて「<b>Chrome に追加</b>」を押す</>,
-    action: <OpenLink href={STORE_URL}>Chrome ウェブストアを開く</OpenLink>,
+    title: bold(tr.guide.s1Title),
+    action: <OpenLink href={STORE_URL}>{tr.guide.s1Link}</OpenLink>,
     figure: <StoreFigure />,
   },
   {
-    title: 'ツールバーに出す',
+    title: tr.guide.s2Title,
     path: [
-      <><MdOutlineExtension size={15} aria-hidden="true" />Chrome の右上のパズルのアイコン</>,
-      <><PinIcon />TOTP Autofill の横のピン</>,
+      <><MdOutlineExtension size={15} aria-hidden="true" />{tr.guide.s2Path[0]}</>,
+      <><PinIcon />{tr.guide.s2Path[1]}</>,
     ],
-    note: 'パズルのアイコンの隣に TOTP Autofill のアイコンが出れば OK です。',
+    note: tr.guide.s2Note,
     figure: <PinFigure />,
   },
   {
-    title: 'LMS で秘密鍵を出す',
-    action: <OpenLink href={MFA_PREFS_URL}>LMS の多要素認証プレファレンスを開く</OpenLink>,
-    path: ['オーセンティケータアプリの「管理」', 'セットアップ', 'デバイス名を入れる（例: パソコン）', 'または手動で詳細を入力する', '表の「秘密鍵」の英数字をコピー'],
-    note: '登録済みのデバイスがあれば先に削除。この画面は開いたままにします（いちばん下の「認証コード」は手順 6 で使います）。',
+    title: tr.guide.s3Title,
+    action: <OpenLink href={MFA_PREFS_URL}>{tr.guide.s3Link}</OpenLink>,
+    path: [...tr.guide.s3Path],
+    note: tr.guide.s3Note,
     figure: <LmsKeyFigure />,
   },
-  { title: '拡張機能に登録する', path: ['拡張機能のアイコン', 'アカウントを追加'], figure: <AddFigure /> },
+  { title: tr.guide.s4Title, path: [...tr.guide.s4Path], figure: <AddFigure /> },
   {
-    title: '秘密鍵と URL を入れて保存',
-    path: ['シークレットキーに貼り付け（Ctrl + V）', '図の URL の欄の右端のボタンでコピー', '拡張機能のアイコンを押して URL の欄に貼り付け', '保存'],
-    note: 'URL をコピーしに来ると拡張機能の画面は閉じますが、アイコンを押せば入力の続きから開きます。',
+    title: tr.guide.s5Title,
+    path: [...tr.guide.s5Path],
+    note: tr.guide.s5Note,
     figure: <KeyFigure />,
   },
-  { title: 'LMS にコードを入れて保存', path: ['拡張機能のコードを押す（コピー）', '認証コードに貼り付け', '変更を保存する'], figure: <CopyFigure /> },
-  { title: <>完了。次からは<b>コードが自動で入ります</b></>, figure: <DoneFigure /> },
+  { title: tr.guide.s6Title, path: [...tr.guide.s6Path], figure: <CopyFigure /> },
+  { title: bold(tr.guide.s7Title), figure: <DoneFigure /> },
   // 役に立ったら、ストアでの評価をお願いする（星の数を指定したり、お礼を付けたりはしない。ストアのポリシーで禁止されている）
   {
-    title: '役に立ったら、ストアで評価をお願いします',
-    action: <OpenLink href={REVIEW_URL}>ストアで評価する</OpenLink>,
+    title: tr.guide.s8Title,
+    action: <OpenLink href={REVIEW_URL}>{tr.guide.s8Link}</OpenLink>,
   },
 ];
 
-const QR_STEP: Step = { title: 'パソコンで QR コードを出す', path: ['拡張機能の歯車', 'LMS のアカウント', 'QRコードを表示（スマホに移す）'] };
+const qrStep = (tr: Dict): Step => ({ title: tr.guide.qrTitle, path: [...tr.guide.qrPath] });
 
-const IPHONE_STEPS: Step[] = [
-  QR_STEP,
+const iphoneSteps = (tr: Dict): Step[] => [
+  qrStep(tr),
   {
-    title: '「パスワード」アプリで読み取る',
-    path: ['LMS のログイン情報', '編集', 'コードを設定', 'カメラでQRコードをスキャン', '✓'],
-    note: <>LMS のログイン情報がなければ、「＋」で作ります（Web サイトは <code className="font-mono whitespace-nowrap">lms-tokyo.iput.ac.jp</code>）。</>,
+    title: tr.guide.i2Title,
+    path: [...tr.guide.i2Path],
+    note: <>{tr.guide.i2NotePre}<code className="font-mono whitespace-nowrap">lms-tokyo.iput.ac.jp</code>{tr.guide.i2NotePost}</>,
   },
-  { title: '完了。入力欄を押すと、キーボードの上にコードが出ます', path: ['入力欄', '「確認コード」'] },
+  { title: tr.guide.i3Title, path: [...tr.guide.i3Path] },
 ];
 
-const ANDROID_STEPS: Step[] = [
-  QR_STEP,
-  { title: '「Aegis Authenticator」を入れて読み取る', path: ['＋', 'QRコードをスキャン'] },
+const androidSteps = (tr: Dict): Step[] => [
+  qrStep(tr),
+  { title: tr.guide.a2Title, path: [...tr.guide.a2Path] },
   {
-    title: '自動入力を Aegis にする',
-    path: ['設定', 'パスワードとアカウント', '自動入力サービス', 'Aegis'],
-    note: '名前は機種によって違います。Aegis の設定でも「自動入力」をオンにします。',
+    title: tr.guide.a3Title,
+    path: [...tr.guide.a3Path],
+    note: tr.guide.a3Note,
   },
-  { title: '完了。入力欄を押すと、キーボードの上にコードが出ます', path: ['入力欄', '出てきたコード'] },
+  { title: tr.guide.i3Title, path: [...tr.guide.a4Path] },
 ];
 
 function StepList({ steps }: { steps: Step[] }) {
@@ -389,14 +404,15 @@ function SectionTitle({ children }: { children: ReactNode }) {
 
 /** ガイドの本文 */
 export default function LmsFastLoginGuide() {
+  const tr = useT();
   const [phone, setPhone] = useState<'iphone' | 'android'>('iphone');
   return (
     <div>
-      <SectionTitle>パソコン（Chrome）</SectionTitle>
-      <StepList steps={PC_STEPS} />
+      <SectionTitle>{tr.guide.pc}</SectionTitle>
+      <StepList steps={pcSteps(tr)} />
 
-      <SectionTitle>スマホにも入れる（任意）</SectionTitle>
-      <div role="tablist" aria-label="スマホの種類" className="mt-3 inline-flex rounded-md border border-line p-0.5 bg-surface-2">
+      <SectionTitle>{tr.guide.phone}</SectionTitle>
+      <div role="tablist" aria-label={tr.guide.phoneKind} className="mt-3 inline-flex rounded-md border border-line p-0.5 bg-surface-2">
         {([['iphone', 'iPhone'], ['android', 'Android']] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={phone === id} onClick={() => setPhone(id)}
             className={`h-8 px-4 rounded text-sm font-bold transition-colors ${phone === id ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'}`}>
@@ -405,12 +421,12 @@ export default function LmsFastLoginGuide() {
         ))}
       </div>
       <div role="tabpanel">
-        <StepList steps={phone === 'iphone' ? IPHONE_STEPS : ANDROID_STEPS} />
+        <StepList steps={phone === 'iphone' ? iphoneSteps(tr) : androidSteps(tr)} />
       </div>
 
       <p className="mt-6 flex gap-2 text-sm leading-relaxed text-fg-muted">
         <FiShield size={16} className="flex-shrink-0 mt-0.5 text-accent" aria-hidden="true" />
-        <span>秘密鍵は自分の端末の中にだけ保存され、外には送られません。人には見せないでください。</span>
+        <span>{tr.guide.safety}</span>
       </p>
     </div>
   );

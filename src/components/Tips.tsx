@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { FiArrowRight, FiInfo } from 'react-icons/fi';
 import LmsFastLoginGuide from './LmsFastLoginGuide';
 import ChapterFrame, { CENTER_PANEL, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
+import { useT, type Dict } from '../i18n';
 
 type Guide = {
   title: string;
@@ -18,27 +19,29 @@ type Guide = {
   body: ReactNode;
 };
 
-const GUIDES: Guide[] = [
+const guidesOf = (tr: Dict): Guide[] => [
   {
-    title: 'LMS の2段階認証を自動入力する',
-    description: 'ログインのたびに、2段階認証のコードが自動で入るようにします。',
+    title: tr.tips.totpTitle,
+    description: tr.tips.totpDesc,
     icon: '/images/tips/totp-autofill-icon.png',
     body: <LmsFastLoginGuide />,
   },
 ];
 
 export default function Tips() {
+  const tr = useT();
+  const GUIDES = guidesOf(tr);
   return (
-    <ChapterFrame title="便利ガイド" meta={<span>ガイド <span className="font-semibold text-fg">{GUIDES.length}</span>件</span>} bare>
+    <ChapterFrame title={tr.tips.title} meta={<span>{tr.tips.countPre}<span className="font-semibold text-fg">{GUIDES.length}</span>{tr.tips.countPost(GUIDES.length)}</span>} bare>
       <div className={PAGE_GRID}>
         {/* 右の列: 便利ガイドについて */}
         <aside className={`${SIDE_WIDGET} px-4 sm:px-5 py-4`}>
-          <p className={`${SIDE_TITLE} flex items-center gap-1.5`}><FiInfo size={16} />便利ガイドについて</p>
+          <p className={`${SIDE_TITLE} flex items-center gap-1.5`}><FiInfo size={16} />{tr.tips.about}</p>
           <p className="mt-2 text-sm text-fg-muted leading-relaxed">
-            FMS や LMS をもっと便利に使うための手順をまとめています。
+            {tr.tips.aboutBody}
           </p>
-          <Link to="?tab=feedback" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-link hover:underline">
-            ほしいガイドを提案する <FiArrowRight size={14} />
+          <Link to="?tab=feedback" className="mt-3 inline-flex items-center gap-1 min-h-6 text-sm font-semibold text-link hover:underline">
+            {tr.tips.suggest} <FiArrowRight size={14} />
           </Link>
         </aside>
 
