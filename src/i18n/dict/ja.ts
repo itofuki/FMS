@@ -683,6 +683,17 @@ export const ja = {
     cancel: 'キャンセル',
     details: '詳細',
   },
+  /** 試しに送る通知（設定の画面から） */
+  push: {
+    notRegistered: 'この端末の通知先が登録されていません。「この端末で受け取る」を一度オフにしてからオンにしてください。',
+    testTitle: 'テスト通知',
+    testBody: 'FMSからの通知は正常に届いています。',
+    classClass: '授業',
+    classTitle: (period: number, name: string) => `（テスト）まもなく${period}限「${name}」`,
+    classBody: (room: string | null) => `5 分後に開始${room ? `（${room}）` : ''}。押すと FMS の時間割が開き、パスワードか QR コードで出席できます。`,
+    attendPage: '出席ページ',
+    scanQr: 'QR を読み取る',
+  },
   /** マイページのメニューの名前 */
   menu: {
     timetable: '時間割',

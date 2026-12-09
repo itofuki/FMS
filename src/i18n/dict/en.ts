@@ -657,6 +657,16 @@ export const en: Dict = {
     cancel: 'Cancel',
     details: 'Details',
   },
+  push: {
+    notRegistered: 'This device is not registered for notifications. Turn “Receive on this device” off and on again.',
+    testTitle: 'Test notification',
+    testBody: 'Notifications from FMS are working.',
+    classClass: 'Class',
+    classTitle: (period: number, name: string) => `(Test) Period ${period} “${name}” starts soon`,
+    classBody: (room: string | null) => `Starts in 5 minutes${room ? ` (${room})` : ''}. Tap to open your FMS timetable and check in with a password or QR code.`,
+    attendPage: 'Attendance page',
+    scanQr: 'Scan QR',
+  },
   menu: {
     timetable: 'Timetable',
     assignments: 'Assignments',

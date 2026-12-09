@@ -2,6 +2,11 @@
  * Web Push の購読管理（この端末を通知先として登録 / 解除）
  */
 import { supabase } from './supabaseClient';
+import { langFromPath, localePath } from '../i18n/lang';
+import { dictOf } from '../i18n/dicts';
+
+/** 今開いている画面の言語（通知の文言の言語。端末ごとにサーバーへ登録する） */
+const pageLang = () => langFromPath(window.location.pathname);
 
 export type PushState =
   | 'unsupported'      // ブラウザが非対応
@@ -60,6 +65,7 @@ export async function enablePush(): Promise<PushState> {
   const { error } = await supabase.rpc('register_push_subscription', {
     p_subscription: subscription.toJSON(),
     p_user_agent: navigator.userAgent.slice(0, 300),
+    p_lang: pageLang(),
   });
   if (error) throw error;
   return 'enabled';
@@ -80,6 +86,7 @@ export async function syncPushSubscription(): Promise<void> {
     await supabase.rpc('register_push_subscription', {
       p_subscription: subscription.toJSON(),
       p_user_agent: navigator.userAgent.slice(0, 300),
+      p_lang: pageLang(),
     });
   } catch {
     // 通知の登録し直しに失敗しても、ほかの機能には関係ない
@@ -95,7 +102,7 @@ export async function pushErrorText(error: unknown): Promise<string> {
   if (ctx && typeof ctx.json === 'function') {
     try {
       const body = await ctx.clone().json() as { error?: string };
-      if (ctx.status === 404) return 'この端末の通知先が登録されていません。「この端末で受け取る」を一度オフにしてからオンにしてください。';
+      if (ctx.status === 404) return dictOf(pageLang()).push.notRegistered;
       if (body?.error) return body.error;
     } catch { /* 本文が JSON でないときは下へ */ }
   }
@@ -115,8 +122,10 @@ export async function disablePush(): Promise<PushState> {
 
 /** 自分あてにテスト通知を送る */
 export async function sendTestPush(userId: string) {
+  const lang = pageLang();
+  const t = dictOf(lang).push;
   const { data, error } = await supabase.functions.invoke('send-push', {
-    body: { user_id: userId, title: 'テスト通知', body: 'FMSからの通知は正常に届いています。', url: '/mypage?tab=setting' },
+    body: { user_id: userId, title: t.testTitle, body: t.testBody, url: localePath(lang, '/mypage?tab=setting') },
   });
   if (error) throw error;
   return data as { sent: number; failed: number };
@@ -134,19 +143,24 @@ export async function sendClassTestPush(userId: string) {
   const attendUrl = s
     ? (s.attendance_id ? `${lms}/mod/attendance/view.php?id=${s.attendance_id}` : `${lms}/course/view.php?id=${s.id}`)
     : `${lms}/my/`;
+  const lang = pageLang();
+  const t = dictOf(lang).push;
+  const name = s?.name ?? t.classClass;
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
   const { data, error } = await supabase.functions.invoke('send-push', {
     body: {
       user_id: userId,
-      title: `（テスト）まもなく${s?.period ?? 1}限「${s?.name ?? '授業'}」`,
-      body: `5 分後に開始${s?.classroom ? `（${s.classroom}）` : ''}。押すと FMS の時間割が開き、パスワードか QR コードで出席できます。`,
+      title: t.classTitle(s?.period ?? 1, name),
+      body: t.classBody(s?.classroom ?? null),
       // 本文を押したとき（iPhone はこちら）: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
-      url: '/mypage?' + new URLSearchParams({
-        tab: 'timetable', attend: '1', name: s?.name ?? '授業', period: String(s?.period ?? 1),
+      url: localePath(lang, '/mypage?' + new URLSearchParams({
+        tab: 'timetable', attend: '1', name, period: String(s?.period ?? 1),
         start: '', room: s?.classroom ?? '', link: attendUrl,
-      }).toString(),
+      }).toString()),
       tag: 'class:test',
-      actions: [{ action: 'attend', title: '出席ページ' }, { action: 'qr', title: 'QR を読み取る' }],
-      actionUrls: { attend: attendUrl, qr: '/mypage?tab=timetable&scan=1' },
+      // QR を読み取るボタンはスマホだけ（本物の通知と同じ。パソコンのカメラで QR は読まないため）
+      actions: [{ action: 'attend', title: t.attendPage }, ...(mobile ? [{ action: 'qr', title: t.scanQr }] : [])],
+      actionUrls: { attend: attendUrl, ...(mobile ? { qr: localePath(lang, '/mypage?tab=timetable&scan=1') } : {}) },
     },
   });
   if (error) throw error;

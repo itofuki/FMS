@@ -6,13 +6,14 @@
 import { supabase } from './supabaseClient';
 import type { Subject, Day } from '../components/Timetable';
 import type { SchoolBreak } from './schoolBreaks';
+import type { Lang } from '../i18n/lang';
 import { isPlaced, resolveDay, type ClassException, type ClassSlot } from '../../supabase/functions/_shared/exceptions';
 
 export type { ClassException };
 
-/** 自分に関係するイレギュラーな授業回（from〜to） */
-export async function fetchClassExceptions(userId: string, from: string, to: string): Promise<ClassException[]> {
-  const { data, error } = await supabase.rpc('get_class_exceptions', { p_user_id: userId, p_from: from, p_to: to });
+/** 自分に関係するイレギュラーな授業回（from〜to）。臨時授業の名前とメモは lang の訳（なければ日本語） */
+export async function fetchClassExceptions(userId: string, from: string, to: string, lang: Lang = 'ja'): Promise<ClassException[]> {
+  const { data, error } = await supabase.rpc('get_class_exceptions', { p_user_id: userId, p_from: from, p_to: to, p_lang: lang });
   if (error) {
     console.error('イレギュラーな授業回の取得に失敗:', error);
     return [];

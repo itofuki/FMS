@@ -28,6 +28,13 @@ describe('formatRemaining', () => {
     expect(formatRemaining(23.7 * H)).toBe('約24時間');
     expect(formatRemaining(72 * H)).toBe('約3日');
   });
+
+  it('英語でも書ける', () => {
+    expect(formatRemaining(30 * 60 * 1000, 'en')).toBe('about 30 min');
+    expect(formatRemaining(59.6 * 60 * 1000, 'en')).toBe('about 1 hour');
+    expect(formatRemaining(23.7 * H, 'en')).toBe('about 24 hours');
+    expect(formatRemaining(72 * H, 'en')).toBe('about 3 days');
+  });
 });
 
 describe('toJst', () => {

@@ -2,6 +2,7 @@
 // Web Push の送信（ユーザーの全端末へ。失効した購読は削除する）
 import webpush from "npm:web-push@3.6.7";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { toLang, type Lang } from "./messages.ts";
 
 let configured = false;
 const ensureConfigured = () => {
@@ -27,18 +28,42 @@ export type PushPayload = {
   actionUrls?: Record<string, string>;
 };
 
-export async function sendToUser(supabase: SupabaseClient, userId: string, payload: PushPayload) {
+/** 送り先の端末のようす（言語と、スマホかどうか） */
+export type PushTarget = { lang: Lang; mobile: boolean };
+
+/** 登録したときのブラウザの名前（user agent）から、スマホかどうか（分からなければパソコン） */
+export const isMobileUserAgent = (ua: string | null | undefined) => /Android|iPhone|iPad|iPod|Mobile/i.test(ua ?? "");
+
+/**
+ * ユーザーの全端末に送る。payload に関数を渡すと、端末ごと（購読の言語と、スマホかどうか）に文言やボタンを作る
+ * （同じようすの端末には同じものを送る。関数はようすごとに 1 回だけ呼ぶ）
+ */
+export async function sendToUser(
+  supabase: SupabaseClient, userId: string,
+  payload: PushPayload | ((target: PushTarget) => PushPayload | Promise<PushPayload>),
+) {
   ensureConfigured();
 
   const { data: subs, error } = await supabase
     .from("push_subscriptions")
-    .select("id, subscription")
+    .select("id, subscription, lang, user_agent")
     .eq("user_id", userId);
   if (error) throw error;
   if (!subs || subs.length === 0) return { sent: 0, failed: 0, total: 0 };
 
+  const byTarget = new Map<string, Promise<PushPayload>>();
+  const payloadFor = (target: PushTarget) => {
+    if (typeof payload !== "function") return Promise.resolve(payload);
+    const key = `${target.lang}:${target.mobile}`;
+    if (!byTarget.has(key)) byTarget.set(key, Promise.resolve(payload(target)));
+    return byTarget.get(key)!;
+  };
+
   const results = await Promise.allSettled(
-    subs.map((s) => webpush.sendNotification(s.subscription, JSON.stringify(payload), { TTL: 60 * 60 })),
+    subs.map(async (s) => {
+      const target = { lang: toLang(s.lang), mobile: isMobileUserAgent(s.user_agent) };
+      return webpush.sendNotification(s.subscription, JSON.stringify(await payloadFor(target)), { TTL: 60 * 60 });
+    }),
   );
 
   // 404 / 410 は購読が失効しているので削除する

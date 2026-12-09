@@ -1,6 +1,8 @@
 // supabase/functions/_shared/reminders.ts
 // 通知タイミングの判定ロジック（純粋関数のみ。Deno / Vitest の両方から読み込める）
 
+import { messages, type Lang } from "./messages.ts";
+
 export const LMS_BASE = "https://lms-tokyo.iput.ac.jp";
 
 // 時限ごとの開始・終了時刻（JST）。サーバー側（通知・カレンダー購読）はここだけを見る。
@@ -28,13 +30,14 @@ export function isDeadlineReminderDue(deadlineMs: number, nowMs: number, hours: 
   return remaining > 0 && remaining <= hours * HOUR_MS;
 }
 
-/** 残り時間を「約◯日 / 約◯時間 / 約◯分」で表す */
-export function formatRemaining(ms: number): string {
+/** 残り時間を「約◯日 / 約◯時間 / 約◯分」で表す（英語は about ◯ days など） */
+export function formatRemaining(ms: number, lang: Lang = "ja"): string {
+  const t = messages(lang);
   const minutes = Math.max(1, Math.round(ms / 60000));
-  if (minutes < 60) return `約${minutes}分`;
+  if (minutes < 60) return t.aboutMinutes(minutes);
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `約${hours}時間`;
-  return `約${Math.round(hours / 24)}日`;
+  if (hours < 48) return t.aboutHours(hours);
+  return t.aboutDays(Math.round(hours / 24));
 }
 
 /** UTC の時刻を JST の日付・曜日・0時からの分に変換する */

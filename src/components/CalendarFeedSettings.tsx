@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { FiCopy, FiCalendar, FiExternalLink } from 'react-icons/fi';
 import { supabase } from '../lib/supabaseClient';
-import { useT } from '../i18n';
+import { useLang, useT } from '../i18n';
 
 const FEED_BASE = `${import.meta.env.VITE_SUPABASE_URL as string}/functions/v1/calendar-feed`;
 
@@ -15,6 +15,7 @@ export default function CalendarFeedSettings({ userId }: { userId: string }) {
   // undefined: 確認中、null: まだ作っていない
   const [token, setToken] = useState<string | null | undefined>(undefined);
   const tr = useT();
+  const lang = useLang();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -70,7 +71,8 @@ export default function CalendarFeedSettings({ userId }: { userId: string }) {
     );
   }
 
-  const httpsUrl = `${FEED_BASE}?token=${token}`;
+  // 英語の画面で作った URL は、予定の名前も英語にする（lang=en）
+  const httpsUrl = `${FEED_BASE}?token=${token}${lang === 'en' ? '&lang=en' : ''}`;
   const webcalUrl = httpsUrl.replace(/^https?:\/\//, 'webcal://');
   const googleUrl = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcalUrl)}`;
   const copy = async () => {

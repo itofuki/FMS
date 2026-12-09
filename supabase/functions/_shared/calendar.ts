@@ -4,6 +4,7 @@
 
 import { LMS_BASE, PERIOD_TIMES } from "./reminders.ts";
 import { applyExceptionsForDate, type ClassException, type SchoolBreak, type TimetableRowLike } from "./exceptions.ts";
+import { messages, type Lang } from "./messages.ts";
 
 export { PERIOD_TIMES };
 
@@ -73,13 +74,16 @@ export function buildCalendar(opts: {
   weeksBefore?: number;
   /** 授業を何週間先まで入れるか */
   weeksAfter?: number;
+  /** 予定の名前の言語（既定は日本語） */
+  lang?: Lang;
 }): string {
-  const { now, classes, deadlines, exceptions = [], breaks = [], weeksBefore = 1, weeksAfter = 8 } = opts;
+  const { now, classes, deadlines, exceptions = [], breaks = [], weeksBefore = 1, weeksAfter = 8, lang = "ja" } = opts;
+  const t = messages(lang);
   const stamp = icsTime(now);
   const lines: string[] = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//FMS//Timetable and deadlines//JA",
+    `PRODID:-//FMS//Timetable and deadlines//${lang.toUpperCase()}`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "X-WR-CALNAME:FMS",
@@ -114,19 +118,19 @@ export function buildCalendar(opts: {
         const url = personal ? "" : c.attendance_id
           ? `${LMS_BASE}/mod/attendance/view.php?id=${c.attendance_id}`
           : `${LMS_BASE}/course/view.php?id=${String(c.id).split("-")[0]}`;
-        const label = personal ? "（臨時）" : c.exception === "extra" ? "（補講）" : c.exception === "change" ? "（変更）" : "";
-        const desc = [c.exception_note ?? "", c.teacher ? `担当: ${c.teacher}` : "", url].filter(Boolean).join("\n");
+        const label = personal ? t.calTemp : c.exception === "extra" ? t.calExtra : c.exception === "change" ? t.calChange : "";
+        const desc = [c.exception_note ?? "", c.teacher ? t.calTeacher(c.teacher) : "", url].filter(Boolean).join("\n");
         lines.push(
           "BEGIN:VEVENT",
           `UID:class-${String(c.id)}-${ymd}-${c.period}@fms-iput.app`,
           `DTSTAMP:${stamp}`,
           `DTSTART:${icsTime(atJst(day, time.start))}`,
           `DTEND:${icsTime(atJst(day, time.end))}`,
-          `SUMMARY:${escapeText(`${c.period}限 ${c.name}${label}`)}`,
+          `SUMMARY:${escapeText(t.calClass(c.period, c.name, label))}`,
           ...(c.classroom ? [`LOCATION:${escapeText(c.classroom)}`] : []),
           `DESCRIPTION:${escapeText(desc)}`,
           ...(url ? [`URL:${url}`] : []),
-          "CATEGORIES:授業",
+          `CATEGORIES:${t.calCatClass}`,
           "TRANSP:OPAQUE",
           "END:VEVENT",
         );
@@ -149,7 +153,7 @@ export function buildCalendar(opts: {
       `DTEND;VALUE=DATE:${dateOnly(nextDay(b.end_date))}`,
       `SUMMARY:${escapeText(b.name)}`,
       ...(b.note ? [`DESCRIPTION:${escapeText(b.note)}`] : []),
-      "CATEGORIES:休み",
+      `CATEGORIES:${t.calCatBreak}`,
       "TRANSP:TRANSPARENT",
       "END:VEVENT",
     );
@@ -165,9 +169,9 @@ export function buildCalendar(opts: {
       `DTSTAMP:${stamp}`,
       `DTSTART:${icsTime(at)}`,
       `DTEND:${icsTime(at)}`,
-      `SUMMARY:${escapeText(`締切: ${d.title}`)}`,
+      `SUMMARY:${escapeText(t.calDeadline(d.title))}`,
       ...(d.url ? [`URL:${d.url}`, `DESCRIPTION:${escapeText(d.url)}`] : []),
-      "CATEGORIES:締切",
+      `CATEGORIES:${t.calCatDeadline}`,
       "TRANSP:TRANSPARENT",
       "END:VEVENT",
     );
