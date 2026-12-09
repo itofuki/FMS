@@ -149,7 +149,7 @@ cp .env.example .env.local   # VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY を設
 npm run dev     # 開発サーバー (http://localhost:5173)
 npm test        # ユニットテスト (Vitest)
 npm run lint    # ESLint（supabase/functions は Deno 向けのため対象外）
-npm run build   # 型チェック + 本番ビルド
+npm run build   # 型チェック + 本番ビルド + OGP（dist/og/ja.png・en.png と英語の dist/en/index.html。scripts/build-ogp.mjs。Google Fonts から字を取るのでネットが要る）
 deno check supabase/functions/*/index.ts   # Edge Functions の型チェック（任意。CI でも実行）
 ```
 
