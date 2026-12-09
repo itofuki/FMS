@@ -17,6 +17,7 @@ import type { AttendTarget } from '../hooks/useOpenAttendance';
 import { useCameraZoom, visibleRegion } from '../hooks/useCameraZoom';
 import { createQrReader, drawRegion } from '../lib/qrReader';
 import CameraScreen from './CameraScreen';
+import { currentT, useT } from '../i18n';
 
 /** targets: 出欠の QR の回を探す授業（今日の授業のうち、出欠ページのあるもの） */
 type Props = { onClose: () => void; targets?: AttendTarget[] };
@@ -45,6 +46,7 @@ const isLmsUrl = (text: string) => {
 
 
 export default function QrScanner({ onClose, targets = [] }: Props) {
+  const t = useT();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -107,7 +109,7 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
 
     (async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('このブラウザではカメラを使えません。');
+        setError(currentT().scan.noCamera);
         return;
       }
       try {
@@ -122,8 +124,8 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
       } catch (e) {
         const name = e instanceof DOMException ? e.name : '';
         setError(name === 'NotAllowedError'
-          ? 'カメラの使用が許可されていません。ブラウザ（または端末）の設定で、このサイトのカメラを許可してください。'
-          : 'カメラを起動できませんでした。');
+          ? currentT().scan.denied
+          : currentT().scan.failed);
       }
     })();
 
@@ -155,7 +157,7 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
   const sheet = error ? (
     <p className="px-4 py-8 text-sm text-warn text-center">{error}</p>
   ) : qr && token && match === 'finding' ? (
-    <p className="px-4 py-8 text-sm text-fg-muted text-center">出欠の QR コードを読み取りました。授業を探しています...</p>
+    <p className="px-4 py-8 text-sm text-fg-muted text-center">{t.scan.searching}</p>
   ) : qr && token && match && match !== 'finding' ? (
     // 見つかった授業の出席の画面（パスワードは入れてある。「出席」を押すと送る）
     <div className="px-4 py-5 space-y-3">
@@ -167,15 +169,15 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
     </div>
   ) : qr && token ? (
     <div className="px-4 py-5 space-y-3">
-      <p className="text-sm font-semibold text-fg">この QR コードの回を受け付けている授業が、今日の時間割に見つかりませんでした。</p>
+      <p className="text-sm font-semibold text-fg">{t.scan.noClass}</p>
       <a href={result!} target="_blank" rel="noopener noreferrer" onClick={onClose} className="flex items-center justify-center gap-1.5 h-11 rounded-md border border-line-strong text-fg hover:bg-surface-3 transition-colors">
-        <span className="text-sm font-bold">LMS で開く</span>
+        <span className="text-sm font-bold">{t.scan.openInLms}</span>
         <FiExternalLink size={14} aria-hidden="true" />
       </a>
     </div>
   ) : result && isLmsUrl(result) ? (
     <div className="px-4 py-5 space-y-3">
-      <p className="text-sm font-semibold text-fg">LMS のページを読み取りました。</p>
+      <p className="text-sm font-semibold text-fg">{t.scan.lmsPage}</p>
       <a
         href={result}
         target="_blank"
@@ -183,27 +185,27 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
         onClick={onClose}
         className="flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors"
       >
-        <span className="text-sm font-bold">開く</span>
+        <span className="text-sm font-bold">{t.scan.open}</span>
         <FiExternalLink size={14} aria-hidden="true" />
       </a>
       <p className="text-xs text-fg-subtle break-all">{result}</p>
     </div>
   ) : result ? (
     <div className="px-4 py-5 space-y-2">
-      <p className="text-sm font-semibold text-fg">LMS の URL ではないため、開きませんでした。</p>
+      <p className="text-sm font-semibold text-fg">{t.scan.notLms}</p>
       <p className="text-xs text-fg-muted break-all bg-surface-2 rounded-md px-3 py-2">{result}</p>
     </div>
   ) : null;
 
   return (
     <CameraScreen
-      title="コードリーダー"
+      title={t.scan.readerTitle}
       onClose={onClose}
       closeRef={closeRef}
       videoRef={videoRef}
       zoom={zoom}
       frame
-      hint={<>出欠の QR コードを枠の中に合わせてください。<br />読み取ると、LMS を開かずに出席を送れます。</>}
+      hint={<>{t.scan.readerHint1}<br />{t.scan.readerHint2}</>}
       sheet={sheet}
     />
   );

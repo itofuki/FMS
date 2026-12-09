@@ -4,6 +4,8 @@
  */
 import { supabase } from './supabaseClient';
 import { breakOn, type SchoolBreak } from '../../supabase/functions/_shared/exceptions';
+import { formatShortMonthDay } from '../i18n/format';
+import type { Lang } from '../i18n/lang';
 
 export { breakOn, type SchoolBreak };
 
@@ -18,7 +20,7 @@ export async function fetchSchoolBreaks(userId: string, from: string, to: string
 }
 
 /** 休みの期間の表示（12/24〜1/6。1 日だけなら 12/24） */
-export function breakPeriodLabel(b: SchoolBreak): string {
-  const md = (ymd: string) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}`;
-  return b.start_date === b.end_date ? md(b.start_date) : `${md(b.start_date)}〜${md(b.end_date)}`;
+export function breakPeriodLabel(b: SchoolBreak, lang: Lang = 'ja'): string {
+  const md = (ymd: string) => formatShortMonthDay(lang, ymd);
+  return b.start_date === b.end_date ? md(b.start_date) : `${md(b.start_date)}${lang === 'en' ? ' – ' : '〜'}${md(b.end_date)}`;
 }

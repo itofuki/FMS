@@ -10,8 +10,10 @@ import { createPortal } from 'react-dom';
 import { FiCheckCircle, FiExternalLink } from 'react-icons/fi';
 import { BsQrCodeScan } from 'react-icons/bs';
 import type { AttendPromptInfo } from '../lib/attendPrompt';
+import { useT } from '../i18n';
 
 export default function AttendPrompt({ info, onScan, onClose }: { info: AttendPromptInfo; onScan: () => void; onClose: () => void }) {
+  const t = useT();
   // Esc で閉じる
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -28,9 +30,9 @@ export default function AttendPrompt({ info, onScan, onClose }: { info: AttendPr
         onClick={(e) => e.stopPropagation()}
         className="w-full sm:max-w-sm bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl px-5 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5"
       >
-        <p className="text-sm font-semibold text-accent">{info.period ? `${info.period}限` : '授業'}{info.start && ` · ${info.start} 開始`}{info.room && ` · ${info.room}`}</p>
-        <h2 id="attend-prompt-title" className="mt-1 text-lg font-extrabold text-fg leading-snug">{info.name || '出席'}</h2>
-        <p className="mt-1 text-[13px] text-fg-muted">出席のしかたを選んでください</p>
+        <p className="text-sm font-semibold text-accent">{info.period ? t.common.period(info.period) : t.attendPrompt.class}{info.start && ` · ${t.attendPrompt.starts(info.start)}`}{info.room && ` · ${info.room}`}</p>
+        <h2 id="attend-prompt-title" className="mt-1 text-lg font-extrabold text-fg leading-snug">{info.name || t.attendPrompt.attend}</h2>
+        <p className="mt-1 text-[13px] text-fg-muted">{t.attendPrompt.choose}</p>
 
         <div className="mt-4 flex flex-col gap-2">
           {info.link && (
@@ -42,7 +44,7 @@ export default function AttendPrompt({ info, onScan, onClose }: { info: AttendPr
               className="inline-flex items-center justify-center gap-2 h-12 rounded-full bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors"
             >
               <FiCheckCircle size={17} aria-hidden="true" />
-              <span className="text-[15px] font-bold">出席ページを開く</span>
+              <span className="text-[15px] font-bold">{t.attendPrompt.openPage}</span>
               <FiExternalLink size={14} className="opacity-70" aria-hidden="true" />
             </a>
           )}
@@ -52,10 +54,10 @@ export default function AttendPrompt({ info, onScan, onClose }: { info: AttendPr
             className="inline-flex items-center justify-center gap-2 h-12 rounded-full border border-line-strong text-fg hover:bg-surface-3 transition-colors"
           >
             <BsQrCodeScan size={17} aria-hidden="true" />
-            <span className="text-[15px] font-bold">QR を読み取る</span>
+            <span className="text-[15px] font-bold">{t.attendPrompt.scanQr}</span>
           </button>
           <button type="button" onClick={onClose} className="h-10 rounded-full text-fg-muted hover:bg-surface-3 transition-colors">
-            <span className="text-sm font-semibold">閉じる</span>
+            <span className="text-sm font-semibold">{t.common.close}</span>
           </button>
         </div>
       </div>

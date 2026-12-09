@@ -3,6 +3,8 @@
  */
 import { LMS_BASE } from './lms';
 import { parseCourseName } from './lmsCourses';
+import { dictOf } from '../i18n/dicts';
+import type { Lang } from '../i18n/lang';
 
 export type Assignment = {
   id: number;
@@ -70,23 +72,24 @@ export type LmsStatus = { lms_uid: string; done: boolean };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const getDeadlineStatus = (deadlineDate: string, isDone: boolean, now: Date = new Date()) => {
+export const getDeadlineStatus = (deadlineDate: string, isDone: boolean, now: Date = new Date(), lang: Lang = 'ja') => {
+  const t = dictOf(lang).deadline;
   if (isDone) return { color: 'text-fg-subtle', label: '' };
 
   const diffTime = new Date(deadlineDate).getTime() - now.getTime();
   const diffHours = Math.floor(diffTime / (1000 * 60 * 60));
   const diffDays = Math.ceil(diffTime / DAY_MS);
 
-  if (diffTime < 0) return { color: 'text-down font-bold', label: '(期限切れ)' };
+  if (diffTime < 0) return { color: 'text-down font-bold', label: t.overdue };
 
   if (diffHours < 24) {
     const hours = diffHours === 0 ? '1' : diffHours;
-    return { color: 'text-down font-bold', label: `(あと ${hours} 時間)` };
+    return { color: 'text-down font-bold', label: t.hoursLeft(hours) };
   }
 
   return {
     color: diffDays <= 3 ? 'text-warn font-bold' : 'text-fg-muted',
-    label: `(あと ${diffDays} 日)`,
+    label: t.daysLeft(diffDays),
   };
 };
 
@@ -190,20 +193,15 @@ export function toDeadlineSyncItems(items: UnifiedAssignment[], now: Date = new 
 
 export type AssignmentGroupKey = 'overdue' | 'today' | 'week' | 'later' | 'done';
 
-export const ASSIGNMENT_GROUP_LABELS: Record<AssignmentGroupKey, string> = {
-  overdue: '期限切れ',
-  today: '24時間以内',
-  week: '1週間以内',
-  later: 'それ以降',
-  done: '完了',
-};
+/** まとまりの名前（言語ごとの辞書の deadline.groups） */
+export const assignmentGroupLabel = (key: AssignmentGroupKey, lang: Lang = 'ja') => dictOf(lang).deadline.groups[key];
 
 /**
  * 一覧を期限の近さで区切る（掲示板の小見出しのように、まとまりごとに見せるため）。
  * 並び順は overdue → today → week → later → done。空のグループは返さない。
  * 各グループ内の順序は入力（mergeAssignments の並び）を保つ。
  */
-export function groupAssignments(items: UnifiedAssignment[], now: Date = new Date()) {
+export function groupAssignments(items: UnifiedAssignment[], now: Date = new Date(), lang: Lang = 'ja') {
   const order: AssignmentGroupKey[] = ['overdue', 'today', 'week', 'later', 'done'];
   const buckets: Record<AssignmentGroupKey, UnifiedAssignment[]> = { overdue: [], today: [], week: [], later: [], done: [] };
   for (const a of items) {
@@ -216,15 +214,14 @@ export function groupAssignments(items: UnifiedAssignment[], now: Date = new Dat
   }
   return order
     .filter((key) => buckets[key].length > 0)
-    .map((key) => ({ key, label: ASSIGNMENT_GROUP_LABELS[key], items: buckets[key] }));
+    .map((key) => ({ key, label: assignmentGroupLabel(key, lang), items: buckets[key] }));
 }
 
 /** 締切での絞り込み。範囲は入れ子で、広い範囲は狭い範囲を含む（1ヶ月以内 ⊃ 1週間以内 ⊃ 24時間以内） */
 export type DeadlineRange = 'all' | 'overdue' | 'day' | 'week' | 'month' | 'done';
 export const DEADLINE_RANGES: DeadlineRange[] = ['all', 'day', 'week', 'month', 'overdue', 'done'];
-export const DEADLINE_RANGE_LABELS: Record<DeadlineRange, string> = {
-  all: 'すべて', overdue: '期限切れ', day: '24時間以内', week: '1週間以内', month: '1ヶ月以内', done: '完了',
-};
+/** 絞り込みの名前（言語ごとの辞書の deadline.ranges） */
+export const deadlineRangeLabel = (r: DeadlineRange, lang: Lang = 'ja') => dictOf(lang).deadline.ranges[r];
 const RANGE_DAYS = { day: 1, week: 7, month: 31 } as const;
 
 /**

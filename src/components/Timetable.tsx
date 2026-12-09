@@ -37,10 +37,11 @@ import { type AttendanceSummary } from '../lib/attendance';
 import { useLmsIssue, type LmsIssue } from '../lib/lmsStatus';
 import type { Subject as AssignmentSubject } from '../lib/assignments';
 import {
-  PERIODS, WEEKDAYS, WEEKDAY_LABELS, formatHm, focusSubject, minutesLeft,
+  PERIODS, WEEKDAYS, formatHm, formatMinutes, focusSubject, minutesLeft,
   nowInJst, periodState, subjectTime, weekdayOf, currentPeriodLabel, mondayOf, toYmd,
 } from '../lib/schedule';
 import './Timetable.css';
+import { currentT, type Dict, formatMonthDayWeekday, formatShortMonthDay, useLang, useT, weekdayShort } from '../i18n';
 
 export type Subject = {
   id: string;
@@ -81,7 +82,7 @@ const attendTargetOf = (s: Subject): AttendTarget => ({
   cmid: s.attendanceId!,
   courseId: Number(s.id.split('-')[0]),
   url: attendanceUrl(s),
-  subtitle: `${s.period}限${s.classroom ? ` · ${s.classroom}` : ''}`,
+  subtitle: `${currentT().common.period(s.period)}${s.classroom ? ` · ${s.classroom}` : ''}`,
 });
 /** 授業名を押したときに開くページ（コースのトップ）。臨時授業は LMS にないので空 */
 const subjectUrl = (s: Subject) => (isPersonal(s) ? '' : courseUrl(s));
@@ -110,7 +111,7 @@ type TimelineItem =
   | { kind: 'empty'; label: string; from: string };
 
 /** 授業の間に、空き時間（空いた時限・昼休み・休み）を挟んだ並びを作る（実際の時刻で求める） */
-function buildTimeline(subjects: Subject[]): TimelineItem[] {
+function buildTimeline(subjects: Subject[], tr: Dict): TimelineItem[] {
   // 空き時間は、前後の授業の実際の時刻（管理者が調整した時刻・その日の変更を含む）から求める。
   // そのため、まれに 1 限と 2 限の間に昼休みが入るような日でも、その時間が空きとして出る。
   // 授業の間の通常の休み（10 分）より長いときだけ出す
@@ -129,9 +130,9 @@ function buildTimeline(subjects: Subject[]): TimelineItem[] {
       const to = toMin(t.start);
       if (to - from > 10) {
         // 空き時間に丸ごと入る本来の時限と、本来の昼休みと 30 分以上重なるか
-        const periods = PERIODS.filter((p) => toMin(p.start) >= from && toMin(p.end) <= to).map((p) => `${p.period}限`);
-        const lunch = Math.min(to, LUNCH.to) - Math.max(from, LUNCH.from) >= 30 ? ['昼休み'] : [];
-        const label = [...periods, ...lunch].join('・') || '休み';
+        const periods = PERIODS.filter((p) => toMin(p.start) >= from && toMin(p.end) <= to).map((p) => tr.common.period(p.period));
+        const lunch = Math.min(to, LUNCH.to) - Math.max(from, LUNCH.from) >= 30 ? [tr.timetable.lunch] : [];
+        const label = [...periods, ...lunch].join(tr.common.sep) || tr.timetable.break;
         items.push({ kind: 'gap', label, from: hm(from), to: hm(to) });
       }
     }
@@ -148,11 +149,11 @@ function buildTimeline(subjects: Subject[]): TimelineItem[] {
     const after: TimelineItem[] = [];
     for (const p of PERIODS.filter((x) => x.period <= lastPeriod)) {
       const ps = toMin(p.start), pe = toMin(p.end);
-      if (pe <= first) before.push(slot(ps, `${p.period}限`));
-      else if (ps >= last) after.push(slot(ps, `${p.period}限`));
+      if (pe <= first) before.push(slot(ps, tr.common.period(p.period)));
+      else if (ps >= last) after.push(slot(ps, tr.common.period(p.period)));
     }
     // 昼休み（12:25〜13:20）が丸ごと授業の外にあれば、時刻の順に入れる
-    const lunch = slot(LUNCH.from, '昼休み');
+    const lunch = slot(LUNCH.from, tr.timetable.lunch);
     if (LUNCH.to <= first) before.push(lunch);
     else if (LUNCH.from >= last) after.push(lunch);
     const byTime = (a: TimelineItem, b: TimelineItem) =>
@@ -166,17 +167,18 @@ function buildTimeline(subjects: Subject[]): TimelineItem[] {
 
 /** イレギュラーな授業回のしるし（休講・変更・補講） */
 function ExceptionBadge({ status, compact = false, personal = false }: { status: Subject['status']; compact?: boolean; personal?: boolean }) {
+  const tr = useT();
   if (!status) return null;
   const map = {
-    cancel: { label: '休講', cls: 'bg-down-soft text-down border-down/40' },
-    change: { label: '変更', cls: 'bg-warn-soft text-warn border-warn/40' },
+    cancel: { label: tr.timetable.cancel, cls: 'bg-down-soft text-down border-down/40' },
+    change: { label: tr.timetable.change, cls: 'bg-warn-soft text-warn border-warn/40' },
     // 休講は赤、補講は青（大学のポータルなどでよく使われる色）
-    extra: { label: '補講', cls: 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/40' },
+    extra: { label: tr.timetable.extra, cls: 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/40' },
   }[status];
   return (
     <span className={`flex-shrink-0 inline-flex items-center rounded-full border font-bold whitespace-nowrap ${compact ? 'h-4 px-1.5 text-[10px]' : 'h-5 px-2 text-xs'} ${map.cls}`}>
       {/* 臨時授業は「臨時」 */}
-      <span className="pill-text">{personal && status === 'extra' ? '臨時' : map.label}</span>
+      <span className="pill-text">{personal && status === 'extra' ? tr.timetable.temporary : map.label}</span>
     </span>
   );
 }
@@ -186,9 +188,11 @@ function ExceptionBadge({ status, compact = false, personal = false }: { status:
  * 左に時刻、右に時限・教室・先生、授業名、出席率と課題。授業中の行は淡く色付けし、終わった授業は薄くする。
  */
 function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subject[]; now: Date; attendance: AttendanceMap; holiday?: SchoolBreak }) {
+  const tr = useT();
+  const lang = useLang();
   // 休講の授業は「授業中・次の授業」の対象にしない
   const focus = focusSubject(subjects.filter(x => x.status !== 'cancel'), now);
-  const items = buildTimeline(subjects);
+  const items = buildTimeline(subjects, tr);
   // スマホでは右の列（授業中・次の授業）を出さないので、出席の操作はその授業の行に出す。QR は ?scan=1 で読み取りを始める
   const [, setSearchParams] = useSearchParams();
   const startScan = () => setSearchParams((p) => { const n = new URLSearchParams(p); n.set('scan', '1'); return n; });
@@ -200,10 +204,10 @@ function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subje
         {holiday ? (
           <>
             <p className="text-fg font-bold">{holiday.name}</p>
-            <p className="mt-1 text-fg-muted text-sm tabular-nums">{breakPeriodLabel(holiday)}{holiday.note ? `・${holiday.note}` : ''}</p>
+            <p className="mt-1 text-fg-muted text-sm tabular-nums">{breakPeriodLabel(holiday, lang)}{holiday.note ? `・${holiday.note}` : ''}</p>
           </>
         ) : (
-          <p className="text-fg-muted text-sm">{weekdayOf(now) ? '今日の授業はありません' : '今日は授業がありません（週の表示で一週間分を確認できます）'}</p>
+          <p className="text-fg-muted text-sm">{weekdayOf(now) ? tr.timetable.noClassToday : tr.timetable.noClassTodayWeekend}</p>
         )}
       </div>
     );
@@ -227,7 +231,7 @@ function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subje
           return (
             <li key={`empty-${i}`} className="flex items-center gap-4 px-4 sm:px-5 py-1.5 text-fg-subtle">
               <span className="w-12 flex-shrink-0 text-right text-[11px] tabular-nums">{row.from}</span>
-              <span className="text-xs">{row.label}{row.label !== '昼休み' && <span className="ml-2">授業なし</span>}</span>
+              <span className="text-xs">{row.label}{row.label !== tr.timetable.lunch && <span className="ml-2">{tr.timetable.noClass}</span>}</span>
             </li>
           );
         }
@@ -240,7 +244,7 @@ function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subje
             const [th, tm] = to.split(':').map(Number);
             return th * 60 + tm - (fh * 60 + fm);
           })();
-          const length = mins >= 60 ? `${Math.floor(mins / 60)}時間${mins % 60 ? `${mins % 60}分` : ''}` : `${mins}分`;
+          const length = formatMinutes(mins, lang);
           return (
             <li key={`gap-${i}`} className="flex gap-4 px-4 sm:px-5 py-2.5">
               <div className="w-12 flex-shrink-0 text-right tabular-nums text-fg-subtle">
@@ -249,8 +253,8 @@ function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subje
               </div>
               <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-fg-muted">
                 <FiCoffee size={14} className="flex-shrink-0 text-fg-subtle" aria-hidden="true" />
-                <span className="text-sm font-semibold">空き {length}</span>
-                <span className="text-xs text-fg-subtle">{row.gaps.map((g) => g.label).join('・')}</span>
+                <span className="text-sm font-semibold">{tr.timetable.free(length)}</span>
+                <span className="text-xs text-fg-subtle">{row.gaps.map((g) => g.label).join(tr.common.sep)}</span>
               </div>
             </li>
           );
@@ -296,7 +300,7 @@ function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subje
                     href={subjectUrl(s)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    title="コースページを開く"
+                    title={tr.timetable.openCourse}
                     className={`min-w-0 text-base font-bold leading-snug break-words hover:text-link hover:underline ${cancelled ? 'line-through text-fg-subtle' : 'text-fg'}`}
                   >
                     {s.name}
@@ -309,7 +313,7 @@ function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subje
                   {(s.status === 'cancel' || s.status === 'extra') && <ExceptionBadge status={s.status} personal={isPersonal(s)} />}
                   {!cancelled && state === 'current' && (
                     <span className="inline-flex items-center gap-1 text-xs font-bold text-accent whitespace-nowrap">
-                      <span className="w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-pulse" aria-hidden="true" />授業中
+                      <span className="w-1.5 h-1.5 rounded-full bg-accent motion-safe:animate-pulse" aria-hidden="true" />{tr.timetable.inClass}
                     </span>
                   )}
                 </span>
@@ -317,9 +321,9 @@ function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subje
               {/* 2 行目: 時限・教室・先生・課題（1 行に控えめに） */}
               {/* 2 行目: 情報の種類ごとに色とアイコンを分ける（時限＝アクセントの小さな札、教室＝濃い文字、先生＝灰色、課題＝オレンジ） */}
               <div className={`mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] ${cancelled ? 'opacity-50' : ''}`}>
-                <span className="inline-flex items-center h-5 px-1.5 rounded bg-accent-soft text-accent text-xs font-bold"><span className="pill-text">{s.period}限</span></span>
+                <span className="inline-flex items-center h-5 px-1.5 rounded bg-accent-soft text-accent text-xs font-bold"><span className="pill-text">{tr.common.period(s.period)}</span></span>
                 <span className={`inline-flex items-center gap-1 ${s.roomChanged ? 'text-warn font-semibold' : 'text-fg font-medium'}`}>
-                  <FiMapPin size={12} className={s.roomChanged ? '' : 'text-fg-subtle'} aria-hidden="true" />{s.classroom || '教室未定'}
+                  <FiMapPin size={12} className={s.roomChanged ? '' : 'text-fg-subtle'} aria-hidden="true" />{s.classroom || tr.timetable.roomTbd}
                 </span>
                 {s.teacher && (
                   <span className="inline-flex items-center gap-1 text-fg-muted">
@@ -337,15 +341,15 @@ function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subje
                 <div className="mt-2 flex flex-wrap gap-2 lg:hidden">
                   <button type="button" onClick={startScan} className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full border border-line-strong text-fg hover:bg-surface-3 transition-colors">
                     <BsQrCodeScan size={14} aria-hidden="true" />
-                    <span className="pill-text text-[13px] font-bold">QR を読み取る</span>
+                    <span className="pill-text text-[13px] font-bold">{tr.timetable.scanQr}</span>
                   </button>
                 </div>
               )}
               {/* 出席率（LMS の出欠）。出席の操作（パスワードの入力）があるときは、その下に出す */}
               {summary && (
-                <p className="mt-1 inline-flex flex-wrap items-center gap-1 text-xs text-fg-muted" title="LMS の出欠より">
+                <p className="mt-1 inline-flex flex-wrap items-center gap-1 text-xs text-fg-muted" title={tr.timetable.fromLms}>
                   <FiCheckCircle size={12} className="text-up" aria-hidden="true" />
-                  {summary.percent === null ? `出席の記録なし（全 ${summary.total} 回）` : `出席率 ${Math.round(summary.percent)}%（記録 ${summary.completed} / 全 ${summary.total} 回）`}
+                  {summary.percent === null ? tr.timetable.noRecord(summary.total) : tr.timetable.rate(Math.round(summary.percent), summary.completed, summary.total)}
                 </p>
               )}
             </div>
@@ -366,6 +370,8 @@ function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subje
  * スマホではマスが狭く、名前や教室が「…」で省かれるので、ここで省かずに見せる。外側を押すと、マスに戻るように閉じる
  */
 function ClassPeek({ subject: s, date, from, onClose }: { subject: Subject; date: string; from: DOMRect; onClose: () => void }) {
+  const tr = useT();
+  const lang = useLang();
   // 長押しで開いた直後、指を離したときの「押した」が背景に当たって閉じてしまわないよう、開いてすぐの押下は無視する
   const [openedAt] = useState(() => Date.now());
   const onBackdrop = () => { if (Date.now() - openedAt > 500) onClose(); };
@@ -377,8 +383,6 @@ function ClassPeek({ subject: s, date, from, onClose }: { subject: Subject; date
   const t = subjectTime(s);
   const url = subjectUrl(s);
   const dayChanged = !!(s.timeChanged || s.periodMoved);
-  const [y, m, d] = date.split('-').map(Number);
-  const wd = ['日', '月', '火', '水', '木', '金', '土'][new Date(y, m - 1, d).getDay()];
 
   // カードの最後の位置（画面の中ほど）と、押したマスの位置からの差（そこから大きくなって出てくる）
   const vw = window.innerWidth;
@@ -416,21 +420,21 @@ function ClassPeek({ subject: s, date, from, onClose }: { subject: Subject; date
         {/* 授業のカード */}
         <div className="rounded-2xl bg-surface shadow-2xl px-5 py-4">
           <p className="flex items-center gap-2 text-sm text-fg-muted">
-            <span className="font-semibold text-fg tabular-nums">{m}/{d}（{wd}）</span>
-            <span className="inline-flex items-center h-5 px-1.5 rounded bg-accent-soft text-accent text-xs font-bold"><span className="pill-text">{s.period}限</span></span>
+            <span className="font-semibold text-fg tabular-nums">{formatMonthDayWeekday(lang, date)}</span>
+            <span className="inline-flex items-center h-5 px-1.5 rounded bg-accent-soft text-accent text-xs font-bold"><span className="pill-text">{tr.common.period(s.period)}</span></span>
             {(s.status === 'cancel' || s.status === 'extra') && <ExceptionBadge status={s.status} personal={isPersonal(s)} />}
           </p>
           <h2 id="class-peek-title" className={`mt-2 text-lg font-extrabold leading-snug ${s.status === 'cancel' ? 'line-through text-fg-subtle' : 'text-fg'}`}>{s.name}</h2>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-            <dt className="text-fg-muted">時刻</dt>
+            <dt className="text-fg-muted">{tr.timetable.time}</dt>
             <dd className={`tabular-nums font-semibold ${dayChanged ? 'text-warn' : (s.startTime || s.endTime) ? 'text-accent' : 'text-fg'}`}>
-              {t ? `${formatHm(t.start)}〜${formatHm(t.end)}` : '—'}
-              {dayChanged && <span className="ml-2 text-xs font-normal">この日だけ変更</span>}
+              {t ? `${formatHm(t.start)}${tr.common.range}${formatHm(t.end)}` : '—'}
+              {dayChanged && <span className="ml-2 text-xs font-normal">{tr.timetable.onlyThisDay}</span>}
             </dd>
-            <dt className="text-fg-muted">教室</dt>
-            <dd className={s.roomChanged ? 'text-warn font-semibold' : 'text-fg'}>{s.classroom || '未定'}{s.roomChanged && <span className="ml-2 text-xs font-normal">この日だけ変更</span>}</dd>
-            {s.teacher && (<><dt className="text-fg-muted">先生</dt><dd className="text-fg">{s.teacher}</dd></>)}
-            {s.note && (<><dt className="text-fg-muted">メモ</dt><dd className="text-fg">{s.note}</dd></>)}
+            <dt className="text-fg-muted">{tr.timetable.room}</dt>
+            <dd className={s.roomChanged ? 'text-warn font-semibold' : 'text-fg'}>{s.classroom || tr.timetable.tbd}{s.roomChanged && <span className="ml-2 text-xs font-normal">{tr.timetable.onlyThisDay}</span>}</dd>
+            {s.teacher && (<><dt className="text-fg-muted">{tr.timetable.teacher}</dt><dd className="text-fg">{s.teacher}</dd></>)}
+            {s.note && (<><dt className="text-fg-muted">{tr.timetable.note}</dt><dd className="text-fg">{s.note}</dd></>)}
           </dl>
         </div>
         {/* 操作のメニュー（iPhone の長押しメニューと同じく、カードの下に） */}
@@ -441,12 +445,12 @@ function ClassPeek({ subject: s, date, from, onClose }: { subject: Subject; date
             transition={{ delay: 0.06, duration: 0.18 }}
           >
             <a href={url} target="_blank" rel="noopener noreferrer" onClick={onClose} className="flex items-center justify-between gap-3 px-4 py-3 text-fg hover:bg-surface-3 transition-colors">
-              <span className="text-[15px]">コースページを開く</span>
+              <span className="text-[15px]">{tr.timetable.openCourse}</span>
               <FiExternalLink size={16} className="text-fg-muted" aria-hidden="true" />
             </a>
             {s.attendanceId && (
               <a href={attendanceUrl(s)} target="_blank" rel="noopener noreferrer" onClick={onClose} className="flex items-center justify-between gap-3 px-4 py-3 border-t border-line text-fg hover:bg-surface-3 transition-colors">
-                <span className="text-[15px]">出席ページを開く</span>
+                <span className="text-[15px]">{tr.timetable.openAttendance}</span>
                 <FiCheckCircle size={16} className="text-fg-muted" aria-hidden="true" />
               </a>
             )}
@@ -462,6 +466,8 @@ function ClassPeek({ subject: s, date, from, onClose }: { subject: Subject; date
 const LONG_PRESS_MS = 450;
 
 function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: { weeklySubjects: Record<Day, Subject[]>; now: Date; dates: Record<Day, string>; isCurrentWeek?: boolean; breaks?: SchoolBreak[] }) {
+  const tr = useT();
+  const lang = useLang();
   // 今日の強調と「授業中」は、今週を見ているときだけ
   const today = isCurrentWeek ? weekdayOf(now) : null;
   // 長押しで開いた授業（押したマスの位置から大きくなって出る）
@@ -502,15 +508,15 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: 
       <div className="grid gap-1 sm:gap-2" style={{ gridTemplateColumns: 'auto repeat(5, minmax(0, 1fr))' }}>
         <div />
         {WEEKDAYS.map(d => {
-          const md = `${Number(dates[d].slice(5, 7))}/${Number(dates[d].slice(8, 10))}`;
+          const md = formatShortMonthDay(lang, dates[d]);
           const brk = breakOn(breaks, dates[d]);
           return (
             <div key={d} className="flex justify-center pb-1 min-w-0">
               <span
                 className={`flex flex-col items-center max-w-full px-2 sm:px-2.5 py-0.5 rounded-full ${d === today ? 'bg-accent-solid text-on-accent' : 'text-fg-muted'}`}
-                title={brk ? `${md} ${brk.name}（${breakPeriodLabel(brk)}）` : undefined}
+                title={brk ? `${md} ${brk.name}（${breakPeriodLabel(brk, lang)}）` : undefined}
               >
-                <span className="text-sm font-bold leading-tight">{WEEKDAY_LABELS[d]}</span>
+                <span className="text-sm font-bold leading-tight">{weekdayShort(lang, WEEKDAYS.indexOf(d) + 1)}</span>
                 {/* 日付（休講・補講は日付ごとに変わるため）。休み（長期休み・休校日）の日は、日付の代わりに休みの名前（見出しの高さを変えない） */}
                 {brk
                   ? <span className="max-w-full truncate text-[10px] leading-tight font-bold">{brk.name}</span>
@@ -522,7 +528,7 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: 
         {PERIODS.map(p => (
           <React.Fragment key={p.period}>
             <div className="pr-0.5 sm:pr-2 flex flex-col items-end justify-center">
-              <span className="text-xs sm:text-sm font-bold text-accent">{p.period}<span className="hidden sm:inline">限</span></span>
+              <span className="text-xs sm:text-sm font-bold text-accent">{p.period}{tr.timetable.periodSuffix && <span className="hidden sm:inline">{tr.timetable.periodSuffix}</span>}</span>
               <span className="hidden sm:block text-[10px] text-fg-subtle">{formatHm(p.start)}</span>
             </div>
             {WEEKDAYS.map(d => {
@@ -547,7 +553,7 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: 
                   href={subjectUrl(s) || undefined}
                   target={subjectUrl(s) ? '_blank' : undefined}
                   rel="noopener noreferrer"
-                  title={`${s.name}（${s.classroom} / ${s.teacher}）${changed ? `・この日は変更あり${s.note ? `（${s.note}）` : ''}` : ''}`}
+                  title={`${s.name}（${s.classroom} / ${s.teacher}）${changed ? tr.timetable.changedThisDay(s.note ?? '') : ''}`}
                   // 長押しで詳しい内容を出すので、文字の選択と iPhone のリンクの長押しメニューを止める
                   style={{ WebkitTouchCallout: 'none', transform: pressing === s.id ? 'scale(0.94)' : undefined, transition: 'transform 0.35s ease-out, background-color 0.15s' }}
                   className={`select-none min-h-16 rounded-md sm:rounded-lg px-1 sm:px-2 py-1 sm:py-1.5 flex flex-col justify-center items-stretch gap-0.5 shadow-sm transition-colors ${
@@ -565,9 +571,9 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: 
                         // その日だけ変更のあった授業はオレンジ＋「時計に鉛筆」（大学のポータルなどと同じく「変更＝注意」の色）
                         <span className={`inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] font-semibold leading-tight tabular-nums ${timeDiff ? 'text-warn' : 'text-accent'}`}>
                           {timeDiff
-                            ? <TbClockEdit size={12} aria-label="この日だけ時刻が変更" className="flex-shrink-0" />
-                            : <FiClock size={10} aria-label="本来の時限と時刻が違う授業" className="flex-shrink-0" />}
-                          {formatHm(st.start)}〜<span className="hidden sm:inline">{formatHm(st.end)}</span>
+                            ? <TbClockEdit size={12} aria-label={tr.timetable.timeChangedThisDay} className="flex-shrink-0" />
+                            : <FiClock size={10} aria-label={tr.timetable.unusualTime} className="flex-shrink-0" />}
+                          {formatHm(st.start)}{tr.common.range}<span className="hidden sm:inline">{formatHm(st.end)}</span>
                         </span>
                       )}
                     </span>
@@ -584,7 +590,7 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: 
           </React.Fragment>
         ))}
       </div>
-      <p className="mt-2 text-xs text-fg-subtle text-center">授業を長押しすると、詳しい内容が見られます</p>
+      <p className="mt-2 text-xs text-fg-subtle text-center">{tr.timetable.longPress}</p>
       <AnimatePresence>
         {detail && <ClassPeek key={detail.subject.id} subject={detail.subject} date={detail.date} from={detail.from} onClose={() => setDetail(null)} />}
       </AnimatePresence>
@@ -598,26 +604,25 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: 
 
 /** LMS（出席率・コース）を更新できなかったときの控えめなお知らせ。時間割自体は前回の内容で表示を続ける */
 function LmsIssueNotice({ issue }: { issue: LmsIssue }) {
+  const tr = useT();
   return (
     <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-warn/40 bg-warn-soft px-4 py-2.5 text-sm">
       <p className="text-fg">
         <FiAlertTriangle size={14} className="inline -mt-0.5 mr-1.5 text-warn" aria-hidden="true" />
         {issue === 'expired'
-          ? 'LMS のログインが切れたため、出席率とコースを更新できませんでした。'
-          : 'LMS に接続できず、出席率とコースを更新できませんでした。'}
+          ? tr.timetable.lmsExpired
+          : tr.timetable.lmsDown}
       </p>
       {issue === 'expired'
-        ? <LocaleLink to="/login?relogin=1" className="font-bold text-link hover:underline whitespace-nowrap">再ログイン</LocaleLink>
-        : <span className="text-fg-muted whitespace-nowrap">次に開いたときにもう一度試します</span>}
+        ? <LocaleLink to="/login?relogin=1" className="font-bold text-link hover:underline whitespace-nowrap">{tr.timetable.relogin}</LocaleLink>
+        : <span className="text-fg-muted whitespace-nowrap">{tr.timetable.retryLater}</span>}
     </div>
   );
 }
 
 /** 「出席率 100%（記録 1 / 全 15 回）」。まだ記録がなければ「出席の記録はまだありません（全 15 回）」 */
-function attendanceLabel(a: AttendanceSummary) {
-  return a.percent === null
-    ? `出席の記録はまだありません（全 ${a.total} 回）`
-    : `出席率 ${Math.round(a.percent)}%（記録 ${a.completed} / 全 ${a.total} 回）`;
+function attendanceLabel(a: AttendanceSummary, tr: Dict['timetable']) {
+  return a.percent === null ? tr.noRecordYet(a.total) : tr.rate(Math.round(a.percent), a.completed, a.total);
 }
 
 // ------------------------------------------------------------------
@@ -628,6 +633,8 @@ function attendanceLabel(a: AttendanceSummary) {
 const ARRIVAL_HIGHLIGHT = ['ring-2', 'ring-inset', 'ring-accent'];
 
 function NextClassCard({ subjects, now, attendance, onShowToday, holiday }: { subjects: Subject[]; now: Date; attendance: AttendanceMap; onShowToday: () => void; holiday?: SchoolBreak }) {
+  const tr = useT();
+  const lang = useLang();
   // 授業前の通知の「出席する」（設定で「QR コード」を選んだとき）は ?scan=1 で来るので、すぐ読み取りを始める
   const [searchParams, setSearchParams] = useSearchParams();
   const [scanning, setScanning] = useState(() => searchParams.get('scan') === '1');
@@ -671,15 +678,15 @@ function NextClassCard({ subjects, now, attendance, onShowToday, holiday }: { su
   const t = s ? subjectTime(s) : undefined;
   return (
     <div className="px-4 sm:px-5 py-4">
-      <p className={`${SIDE_TITLE} flex items-center gap-1.5`}><FiClock size={16} />{focus?.state === 'current' ? '授業中' : '次の授業'}</p>
+      <p className={`${SIDE_TITLE} flex items-center gap-1.5`}><FiClock size={16} />{focus?.state === 'current' ? tr.timetable.inClass : tr.timetable.nextClass}</p>
       {s && t ? (
         <>
-          <p className="mt-2 text-sm text-fg-muted"><span className="font-semibold text-accent mr-2">{s.period}限</span>{s.classroom} · {s.teacher}</p>
+          <p className="mt-2 text-sm text-fg-muted"><span className="font-semibold text-accent mr-2">{tr.common.period(s.period)}</span>{s.classroom} · {s.teacher}</p>
           <p className="mt-1 text-lg font-bold text-fg leading-snug">{s.name}</p>
           <p className="mt-1 text-sm text-fg-muted">
             {focus!.state === 'current'
-              ? <>{formatHm(t.end)} まで</>
-              : <>{formatHm(t.start)} 開始</>}
+              ? <>{tr.timetable.until(formatHm(t.end))}</>
+              : <>{tr.timetable.starts(formatHm(t.start))}</>}
           </p>
           {/* 出欠を打てる時間（開始10分前〜授業中）だけ、出席の操作を出す。
               出席の受け付けが始まると、パスワードの入力バー（QR もその中）がそのまま出る（1 分ごとに確かめる）。出欠ページのない授業は QR だけ */}
@@ -697,19 +704,19 @@ function NextClassCard({ subjects, now, attendance, onShowToday, holiday }: { su
                 className="inline-flex items-center gap-1.5 h-9 px-4 rounded-md border border-line-strong text-fg hover:bg-surface-2 transition-colors"
               >
                 <BsQrCodeScan size={15} aria-hidden="true" />
-                <span className="text-sm font-bold">QR を読み取る</span>
+                <span className="text-sm font-bold">{tr.timetable.scanQr}</span>
               </button>
             </div>
           )}
           {/* 出席率（パスワードの入力欄の下）。出席の操作がない時間は、ここに区切りの線を付ける */}
           {s.attendanceId && attendance[s.attendanceId] && (
             <div className={`text-sm ${focus!.state === 'current' || minutesLeft(t, now) <= ATTENDANCE_LEAD_MIN || isDebugAttend() ? 'mt-1.5' : 'mt-3 pt-2 border-t border-line'}`}>
-              <p className="text-fg-muted">{attendanceLabel(attendance[s.attendanceId])}</p>
+              <p className="text-fg-muted">{attendanceLabel(attendance[s.attendanceId], tr.timetable)}</p>
             </div>
           )}
         </>
       ) : (
-        <p className="mt-2 text-sm text-fg-muted">{holiday && !subjects.length ? `${holiday.name}（${breakPeriodLabel(holiday)}）` : weekdayOf(now) ? (subjects.length ? '今日の授業は終わりました' : '今日の授業はありません') : '今日は授業がありません'}</p>
+        <p className="mt-2 text-sm text-fg-muted">{holiday && !subjects.length ? `${holiday.name}（${breakPeriodLabel(holiday, lang)}）` : weekdayOf(now) ? (subjects.length ? tr.timetable.classesOver : tr.timetable.noClassToday) : tr.timetable.noClassShort}</p>
       )}
       {/* 通知の授業が今日の時間割に見つからないとき（時間割の読み込み後）だけ、出席のしかたを選ぶ画面を出す */}
       {attendPrompt && subjects.length > 0 && !promptFound && <AttendPrompt info={attendPrompt} onScan={() => setScanning(true)} onClose={closeAttendPrompt} />}
@@ -744,6 +751,8 @@ type MyCourse = { course_id: number; name: string; fullname: string; attendance_
  */
 function CourseList({ weeklySubjects, attendance, assignments }: { weeklySubjects: Record<Day, Subject[]>; attendance: AttendanceMap; assignments: UnifiedAssignmentItem[] }) {
   const user = useCurrentUser();
+  const tr = useT();
+  const lang = useLang();
   // 開いているコース（FMS の中でコースの内容を見る）
   const [opened, setOpened] = useState<MyCourse | null>(null);
   const { data: courses, isLoading } = useQuery({
@@ -768,15 +777,15 @@ function CourseList({ weeklySubjects, attendance, assignments }: { weeklySubject
       for (const [id, periods] of byCourse) {
         const sorted = periods.sort((a, b) => a - b);
         const cur = map.get(id) ?? { text: [], order: di * 10 + sorted[0] };
-        cur.text.push(`${WEEKDAY_LABELS[d]} ${sorted.join('・')}限`);
+        cur.text.push(tr.timetable.slot(weekdayShort(lang, di + 1), sorted.join(lang === 'en' ? ',' : '・')));
         map.set(id, cur);
       }
     });
     return map;
-  }, [weeklySubjects]);
+  }, [weeklySubjects, tr, lang]);
 
-  if (isLoading || !courses) return <p className="px-5 py-10 text-center text-sm text-fg-muted">読み込み中...</p>;
-  if (courses.length === 0) return <p className="px-5 py-10 text-center text-sm text-fg-muted">LMS のコースがまだ取り込まれていません。</p>;
+  if (isLoading || !courses) return <p className="px-5 py-10 text-center text-sm text-fg-muted">{tr.timetable.loading}</p>;
+  if (courses.length === 0) return <p className="px-5 py-10 text-center text-sm text-fg-muted">{tr.timetable.noCourses}</p>;
 
   if (opened) {
     const slot = slots.get(opened.course_id);
@@ -807,7 +816,7 @@ function CourseList({ weeklySubjects, attendance, assignments }: { weeklySubject
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-fg-muted">
               {slot && <span className="inline-flex items-center h-5 px-1.5 rounded bg-accent-soft text-accent text-xs font-bold"><span className="pill-text">{slot.text.join(' / ')}</span></span>}
               {summary && summary.percent !== null && (
-                <span className="inline-flex items-center gap-1"><FiCheckCircle size={12} className="text-up" aria-hidden="true" />出席率 {Math.round(summary.percent)}%</span>
+                <span className="inline-flex items-center gap-1"><FiCheckCircle size={12} className="text-up" aria-hidden="true" />{tr.timetable.rateShort(Math.round(summary.percent))}</span>
               )}
             </div>
           </div>
@@ -821,13 +830,13 @@ function CourseList({ weeklySubjects, attendance, assignments }: { weeklySubject
     <div>
       {inTimetable.length > 0 && (
         <section className={LIST_GROUP}>
-          <h3 className={LIST_GROUP_HEADING}>時間割の授業<span className="text-sm font-normal text-fg-muted">{inTimetable.length}件</span></h3>
+          <h3 className={LIST_GROUP_HEADING}>{tr.timetable.inTimetable}<span className="text-sm font-normal text-fg-muted">{tr.timetable.count(inTimetable.length)}</span></h3>
           <ul className="divide-y divide-line">{inTimetable.map(row)}</ul>
         </section>
       )}
       {others.length > 0 && (
         <section className={LIST_GROUP}>
-          <h3 className={LIST_GROUP_HEADING}>その他のコース<span className="text-sm font-normal text-fg-muted">{others.length}件</span></h3>
+          <h3 className={LIST_GROUP_HEADING}>{tr.timetable.otherCourses}<span className="text-sm font-normal text-fg-muted">{tr.timetable.count(others.length)}</span></h3>
           <ul className="divide-y divide-line">{others.map(row)}</ul>
         </section>
       )}
@@ -873,6 +882,8 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
 }) => {
   const now = useNow();
   const today = weekdayOf(now);
+  const tr = useT();
+  const lang = useLang();
   // 今週（土日は次の週）の各曜日の日付と、その日のイレギュラーな授業回（休講・変更・補講）を当てはめた時間割
   const todayYmd = toYmd(now);
   const weekDates = useMemo(() => {
@@ -940,13 +951,12 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
   // 出席率（LMS の出欠）。1 日 1 回取得し、端末にキャッシュする
   const attendance = useAttendance(useMemo(() => Object.values(weeklySubjects).flat(), [weeklySubjects]));
 
-  const wd = ['日', '月', '火', '水', '木', '金', '土'][now.getDay()];
   // 今が何限か（1〜6限の授業時間中だけ出す）
-  const periodLabel = currentPeriodLabel(now);
+  const periodLabel = currentPeriodLabel(now, lang);
   // 列の見出しの補足: 日付・時刻・何限か
   const meta = (
     <span className="text-[15px] font-bold text-fg tabular-nums">
-      {now.getMonth() + 1}/{now.getDate()}（{wd}）
+      {formatMonthDayWeekday(lang, now)}
       <span className="ml-2 text-fg-muted">{String(now.getHours()).padStart(2, '0')}:{String(now.getMinutes()).padStart(2, '0')}</span>
       {periodLabel && <span className="ml-2 text-accent">{periodLabel}</span>}
     </span>
@@ -954,20 +964,20 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
   // 列の見出しの下線タブ: 今日 / 週
   // 列の見出しの下線タブ: 今日 / 週 / コース（Open LMS のアプリの「マイコース」にあたる、今学期のコースの一覧）
   const tabs = [
-    { key: 'today', label: '今日', active: !isWeeklyView && !showCourses, onSelect: () => { setShowCourses(false); onChangeView(false); } },
-    { key: 'week', label: '週', active: isWeeklyView && !showCourses, onSelect: () => { setShowCourses(false); onChangeView(true); } },
-    ...(SHOW_COURSES_TAB ? [{ key: 'courses', label: 'コース', active: showCourses, onSelect: () => setShowCourses(true) }] : []),
+    { key: 'today', label: tr.timetable.tabToday, active: !isWeeklyView && !showCourses, onSelect: () => { setShowCourses(false); onChangeView(false); } },
+    { key: 'week', label: tr.timetable.tabWeek, active: isWeeklyView && !showCourses, onSelect: () => { setShowCourses(false); onChangeView(true); } },
+    ...(SHOW_COURSES_TAB ? [{ key: 'courses', label: tr.timetable.tabCourses, active: showCourses, onSelect: () => setShowCourses(true) }] : []),
   ];
 
   if (!isProfileSet) {
     return (
-      <ChapterFrame title="時間割" meta={meta}>
+      <ChapterFrame title={tr.timetable.title} meta={meta}>
         <div className="text-center py-10 px-4">
           {/* LMS のコースから時間割を作れなかったとき（取り込み前・曜日や時限が読み取れないコースだけのときなど） */}
-          <h2 className="text-xl font-semibold text-fg mb-2">時間割に出せる授業がありません</h2>
-          <p className="text-fg-muted mb-6">設定の「時間割」で、LMS からの取り込みと、各授業の曜日・時限を確認してください。</p>
+          <h2 className="text-xl font-semibold text-fg mb-2">{tr.timetable.emptyTitle}</h2>
+          <p className="text-fg-muted mb-6">{tr.timetable.emptyBody}</p>
           <Link to="?tab=setting" className="inline-flex items-center gap-2 bg-accent-solid hover:bg-accent-solid-hover text-on-accent font-bold py-3 px-6 rounded-lg transition-colors">
-            <span>設定を開く</span>
+            <span>{tr.timetable.openSettings}</span>
             <FiArrowRight />
           </Link>
         </div>
@@ -976,7 +986,7 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
   }
 
   return (
-    <ChapterFrame title="時間割" meta={meta} tabs={tabs} bare>
+    <ChapterFrame title={tr.timetable.title} meta={meta} tabs={tabs} bare>
       <div className={PAGE_GRID}>
         {/* 右の列（スマホでは見出しのすぐ下）: 授業中・次の授業。週の表のときは出さない（表を広く使う）。
             通知から来たときの出席の選択・QR の読み取りはこの中で扱うので、消さずに隠すだけにする */}
@@ -999,22 +1009,22 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
               {/* 週の切り替え（前の週・次の週・今週） */}
               <div className="flex items-center justify-between gap-2 px-2 sm:px-4 pt-2 sm:pt-3">
                 {/* 今週より前には戻らない（課題のカレンダーと同じ） */}
-                <button type="button" onClick={() => setWeekOffset((w) => Math.max(0, w - 1))} disabled={weekOffset <= 0} aria-label="前の週" className="w-9 h-9 rounded-full flex items-center justify-center text-fg hover:bg-surface-3 transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-default"><FiChevronLeft size={20} /></button>
+                <button type="button" onClick={() => setWeekOffset((w) => Math.max(0, w - 1))} disabled={weekOffset <= 0} aria-label={tr.timetable.prevWeek} className="w-9 h-9 rounded-full flex items-center justify-center text-fg hover:bg-surface-3 transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:cursor-default"><FiChevronLeft size={20} /></button>
                 <div className="flex items-center gap-2">
                   <p className="text-[15px] font-bold text-fg tabular-nums">
-                    {Number(shownDates.Mon.slice(5, 7))}/{Number(shownDates.Mon.slice(8, 10))}〜{Number(shownDates.Fri.slice(5, 7))}/{Number(shownDates.Fri.slice(8, 10))}
+                    {formatShortMonthDay(lang, shownDates.Mon)}{tr.timetable.rangeSep}{formatShortMonthDay(lang, shownDates.Fri)}
                   </p>
                   <button
                     type="button"
                     onClick={() => setWeekOffset(0)}
                     disabled={weekOffset === 0}
-                    aria-label={weekOffset === 0 ? '今週を表示中' : '今週に戻る'}
+                    aria-label={weekOffset === 0 ? tr.timetable.showingThisWeek : tr.timetable.backToThisWeek}
                     className="inline-flex items-center h-7 px-3 rounded-full border border-line-strong text-fg hover:bg-surface-3 transition-colors disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-default"
                   >
-                    <span className="pill-text text-xs font-bold">今週</span>
+                    <span className="pill-text text-xs font-bold">{tr.timetable.thisWeek}</span>
                   </button>
                 </div>
-                <button type="button" onClick={() => setWeekOffset((w) => w + 1)} aria-label="次の週" className="w-9 h-9 rounded-full flex items-center justify-center text-fg hover:bg-surface-3 transition-colors"><FiChevronRight size={20} /></button>
+                <button type="button" onClick={() => setWeekOffset((w) => w + 1)} aria-label={tr.timetable.nextWeek} className="w-9 h-9 rounded-full flex items-center justify-center text-fg hover:bg-surface-3 transition-colors"><FiChevronRight size={20} /></button>
               </div>
               {/* 範囲より先の週を読んでいる間は、前に出していた週を少し薄くして出す */}
               <div className={`transition-opacity ${loadingWeek ? 'opacity-60' : ''}`} aria-busy={loadingWeek}>

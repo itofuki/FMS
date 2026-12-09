@@ -4,6 +4,8 @@
  */
 import { CENTER_PANEL, CENTER_WIDTH, PAGE_GRID, SIDE_WIDGET } from './ChapterFrame';
 
+import { useT } from '../i18n';
+
 const bar = 'rounded bg-surface-3 motion-safe:animate-pulse';
 
 /** 灰色の横棒（幅・高さは className で指定） */
@@ -36,8 +38,9 @@ function SideSkeleton() {
 
 /** 一覧のページ（課題・テスト対策・設定など）の仮表示 */
 export function PageSkeleton({ rows = 5, aside = true }: { rows?: number; aside?: boolean }) {
+  const t = useT();
   return (
-    <div role="status" aria-label="読み込み中">
+    <div role="status" aria-label={t.common.loading}>
       <HeaderSkeleton />
       <div className={PAGE_GRID}>
         {aside && <SideSkeleton />}
@@ -56,8 +59,9 @@ export function PageSkeleton({ rows = 5, aside = true }: { rows?: number; aside?
 
 /** 表（自習室の1日分など）の仮表示 */
 export function TableSkeleton({ rows = 6 }: { rows?: number }) {
+  const t = useT();
   return (
-    <div role="status" aria-label="読み込み中" className="divide-y divide-line">
+    <div role="status" aria-label={t.common.loading} className="divide-y divide-line">
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex items-center gap-6 px-4 sm:px-5 py-4" aria-hidden="true">
           <SkeletonBar className="h-4 w-12" />
@@ -71,8 +75,9 @@ export function TableSkeleton({ rows = 6 }: { rows?: number }) {
 
 /** 時間割（今日の流れ）の仮表示: 左に時刻、右に授業 */
 export function TimetableSkeleton({ rows = 4 }: { rows?: number }) {
+  const t = useT();
   return (
-    <div role="status" aria-label="読み込み中">
+    <div role="status" aria-label={t.common.loading}>
       <HeaderSkeleton tabs />
       <div className={PAGE_GRID}>
         <SideSkeleton />

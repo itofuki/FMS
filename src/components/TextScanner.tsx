@@ -15,6 +15,7 @@ import { rectToRegion, useCameraZoom, visibleRegion } from '../hooks/useCameraZo
 import { createQrReader, drawRegion } from '../lib/qrReader';
 import CameraScreen from './CameraScreen';
 import { pickCandidates, prepareImage, recognizeText } from '../lib/passwordOcr';
+import { currentT, useT } from '../i18n';
 
 type Phase =
   | { kind: 'camera' }
@@ -38,6 +39,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
   onAttendQr?: (qr: AttendanceQr) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   // 文字を合わせる横長の枠（パスワードは、この中だけを読む）
@@ -52,7 +54,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
   /** カメラを起動する。isCancelled が true になった起動（画面を閉じた・やり直した）は、途中でも止めてエラーにしない */
   const startCamera = useCallback(async (isCancelled: () => boolean) => {
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError('このブラウザではカメラを使えません。');
+      setError(currentT().scan.noCamera);
       return;
     }
     try {
@@ -75,8 +77,8 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
       if (isCancelled() || (e instanceof DOMException && e.name === 'AbortError')) return;
       const name = e instanceof DOMException ? e.name : '';
       setError(name === 'NotAllowedError'
-        ? 'カメラの使用が許可されていません。ブラウザ（または端末）の設定で、このサイトのカメラを許可してください。'
-        : 'カメラを起動できませんでした。');
+        ? currentT().scan.denied
+        : currentT().scan.failed);
     }
   }, [attach]);
   const stopCamera = () => {
@@ -146,7 +148,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
       setPhase({ kind: 'result', image, candidates });
       setManual(candidates[0] ?? '');
     } catch {
-      setError('文字の読み取りの準備ができませんでした（初回はインターネットへの接続が必要です）。');
+      setError(t.scan.ocrNotReady);
     }
   };
 
@@ -165,44 +167,44 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
       {onAttendQr && parseAttendanceQr(phase.text) ? (
         // 出欠の QR: LMS を開かずに、FMS から出席を送る（ログイン・二段階認証が要らない）
         <>
-          <p className="text-sm font-semibold text-fg">出欠の QR コードを読み取りました。</p>
+          <p className="text-sm font-semibold text-fg">{t.scan.attendQr}</p>
           <button type="button" onClick={() => { onAttendQr(parseAttendanceQr(phase.text)!); onClose(); }} className="w-full flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors">
             <FiCheckCircle size={15} aria-hidden="true" />
-            <span className="text-sm font-bold">この授業の出席を送信</span>
+            <span className="text-sm font-bold">{t.scan.sendForClass}</span>
           </button>
           <a href={phase.text} target="_blank" rel="noopener noreferrer" onClick={onClose} className="inline-flex items-center gap-1 text-xs font-semibold text-link hover:underline">
-            LMS で開く<FiExternalLink size={12} aria-hidden="true" />
+            {t.scan.openInLms}<FiExternalLink size={12} aria-hidden="true" />
           </a>
         </>
       ) : isLmsUrl(phase.text) ? (
         <>
-          <p className="text-sm font-semibold text-fg">LMS のページの QR コードを読み取りました。</p>
+          <p className="text-sm font-semibold text-fg">{t.scan.lmsPageQr}</p>
           <a href={phase.text} target="_blank" rel="noopener noreferrer" onClick={onClose} className="flex items-center justify-center gap-1.5 h-11 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent transition-colors">
-            <span className="text-sm font-bold">開く</span>
+            <span className="text-sm font-bold">{t.scan.open}</span>
             <FiExternalLink size={14} aria-hidden="true" />
           </a>
         </>
       ) : (
         <>
-          <p className="text-sm font-semibold text-fg">LMS の URL ではないため、開きませんでした。</p>
+          <p className="text-sm font-semibold text-fg">{t.scan.notLms}</p>
           <p className="text-xs text-fg-muted break-all bg-surface-2 rounded-md px-3 py-2">{phase.text}</p>
         </>
       )}
       <button type="button" onClick={() => setPhase({ kind: 'camera' })} className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-full border border-line-strong text-fg text-sm font-semibold hover:bg-surface-3 transition-colors">
-        <FiRotateCcw size={14} aria-hidden="true" />もう一度読み取る
+        <FiRotateCcw size={14} aria-hidden="true" />{t.scan.again}
       </button>
     </div>
   ) : (
     <div className="px-4 py-4 space-y-3">
       {/* 読み取りに使った画像（白黒にしたもの） */}
-      <img src={phase.image} alt="読み取った部分" className="w-full max-h-28 object-contain rounded-md bg-white border border-line" />
+      <img src={phase.image} alt={t.scan.cropAlt} className="w-full max-h-28 object-contain rounded-md bg-white border border-line" />
       {phase.kind === 'reading' ? (
-        <p className="py-3 text-center text-sm text-fg-muted">読み取り中...（初回は準備に少し時間がかかります）</p>
+        <p className="py-3 text-center text-sm text-fg-muted">{t.scan.reading}</p>
       ) : (
         <>
           {phase.candidates.length > 0 ? (
             <div>
-              <p className="text-xs text-fg-muted mb-1.5">押すとパスワードの欄に入ります。<span className="font-semibold text-warn">大文字・小文字（x と X、o と O など）は読み違えやすい</span>ので、黒板と見比べて、違えば下で直してください。</p>
+              <p className="text-xs text-fg-muted mb-1.5">{t.scan.pickLead}<span className="font-semibold text-warn">{t.scan.caseWarn}</span>{t.scan.caseWarnTail}</p>
               <div className="flex flex-wrap gap-2">
                 {phase.candidates.map((c) => (
                   <button key={c} type="button" onClick={() => pick(c)} className="h-9 px-3.5 rounded-lg border border-accent text-accent font-bold font-mono text-base hover:bg-accent-soft transition-colors">
@@ -212,22 +214,22 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
               </div>
             </div>
           ) : (
-            <p className="text-sm text-fg-muted">文字を読み取れませんでした。パスワードを横長の枠の中に大きく映して、撮り直してください。</p>
+            <p className="text-sm text-fg-muted">{t.scan.noText}</p>
           )}
           {/* 読み違えたときは、ここで直してから入れる */}
           <form onSubmit={(e) => { e.preventDefault(); pick(manual); }} className="flex gap-2">
             <input
               value={manual}
               onChange={(e) => setManual(e.target.value)}
-              aria-label="読み取った文字を直す"
-              placeholder="直して入れる"
+              aria-label={t.scan.fixLabel}
+              placeholder={t.scan.fixPlaceholder}
               autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}
               className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-line-strong bg-surface text-fg text-base font-mono focus:outline-none focus:ring-2 focus:ring-accent"
             />
-            <button type="submit" disabled={!manual.trim()} className="h-10 px-4 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-on-accent text-sm font-bold disabled:opacity-40">入れる</button>
+            <button type="submit" disabled={!manual.trim()} className="h-10 px-4 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-on-accent text-sm font-bold disabled:opacity-40">{t.scan.use}</button>
           </form>
           <button type="button" onClick={() => setPhase({ kind: 'camera' })} className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-full border border-line-strong text-fg text-sm font-semibold hover:bg-surface-3 transition-colors">
-            <FiRotateCcw size={14} aria-hidden="true" />撮り直す
+            <FiRotateCcw size={14} aria-hidden="true" />{t.scan.retake}
           </button>
         </>
       )}
@@ -236,7 +238,7 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
 
   return (
     <CameraScreen
-      title="カメラで読み取る"
+      title={t.scan.textTitle}
       onClose={onClose}
       videoRef={videoRef}
       zoom={zoom}
@@ -246,15 +248,15 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
       hint={
         // 読み方は 2 通り（パスワードは横長の枠の中を読む。QR は画面のどこに映っても読む）
         <dl className="grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1.5 [word-break:auto-phrase]">
-          <dt className="inline-flex items-center gap-1.5 font-bold"><BsQrCodeScan size={14} aria-hidden="true" />QR コード</dt>
-          <dd className="text-white/85">映すだけで読み取ります</dd>
-          <dt className="inline-flex items-center gap-1.5 font-bold"><FiType size={14} aria-hidden="true" />パスワード</dt>
-          <dd className="text-white/85">横長の枠に映して撮影します</dd>
+          <dt className="inline-flex items-center gap-1.5 font-bold"><BsQrCodeScan size={14} aria-hidden="true" />{t.scan.qr}</dt>
+          <dd className="text-white/85">{t.scan.qrHow}</dd>
+          <dt className="inline-flex items-center gap-1.5 font-bold"><FiType size={14} aria-hidden="true" />{t.scan.password}</dt>
+          <dd className="text-white/85">{t.scan.passwordHow}</dd>
         </dl>
       }
       actions={
         <button type="button" onClick={shoot} className="flex-1 inline-flex items-center justify-center gap-2 h-14 rounded-full bg-accent-solid hover:bg-accent-solid-hover text-on-accent font-bold transition-colors focus-visible:outline-2 focus-visible:outline-white">
-          <FiCamera size={18} aria-hidden="true" />パスワードを撮影
+          <FiCamera size={18} aria-hidden="true" />{t.scan.shoot}
         </button>
       }
       sheet={sheet}

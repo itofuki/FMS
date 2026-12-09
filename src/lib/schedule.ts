@@ -3,6 +3,8 @@
  * 時刻はすべて日本時間で扱う（nowInJst() の値を渡す）。
  * サーバー側（supabase/functions/_shared/reminders.ts の PERIOD_TIMES）と同じであること。src/lib/periods.test.ts で確かめている。
  */
+import { dictOf } from '../i18n/dicts';
+import type { Lang } from '../i18n/lang';
 
 export type PeriodTime = { period: number; start: { h: number; m: number }; end: { h: number; m: number } };
 
@@ -130,12 +132,13 @@ export function minutesLeft(period: number | SlotTime, now: Date): number {
   return 0;
 }
 
-/** 「あと 35 分」「あと 1 時間 20 分」 */
-export function formatMinutes(min: number): string {
-  if (min < 60) return `${min}分`;
+/** 「35分」「1時間20分」（英語は「35 min」「1 h 20 min」） */
+export function formatMinutes(min: number, lang: Lang = 'ja'): string {
+  const d = dictOf(lang).duration;
+  if (min < 60) return d.min(min);
   const h = Math.floor(min / 60);
   const m = min % 60;
-  return m === 0 ? `${h}時間` : `${h}時間${m}分`;
+  return m === 0 ? d.h(h) : d.hm(h, m);
 }
 
 /**
@@ -179,11 +182,11 @@ export const toYmd = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** 今が何限か（見出し用）。1〜6限の授業時間中だけ「3限」を返し、それ以外（休み時間・昼休み・授業時間外・土日）は null */
-export function currentPeriodLabel(now: Date): string | null {
+export function currentPeriodLabel(now: Date, lang: Lang = 'ja'): string | null {
   if (!weekdayOf(now)) return null;
   const n = minutesOf(now);
   const current = PERIODS.find((p) => n >= toMin(p.start) && n < toMin(p.end));
-  return current ? `${current.period}限` : null;
+  return current ? dictOf(lang).common.periodShort(current.period) : null;
 }
 
 /** ある時刻の日付を、日本時間の YYYY-MM-DD で（締切がどの日に入るかの判定に使う） */
