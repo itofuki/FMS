@@ -7,6 +7,7 @@ import { FiCamera, FiTrash2 } from 'react-icons/fi';
 import Avatar from './Avatar';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { removeAvatar, uploadAvatar } from '../lib/avatar';
+import { useT } from '../i18n';
 
 const errorText = (e: unknown) => {
   const x = e as { message?: string };
@@ -15,6 +16,7 @@ const errorText = (e: unknown) => {
 
 export default function AvatarSettings() {
   const user = useCurrentUser();
+  const tr = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const hasAvatar = !!user?.user_metadata?.avatar_url;
@@ -24,14 +26,14 @@ export default function AvatarSettings() {
     e.target.value = ''; // 同じ画像を選び直しても反応するように
     if (!file || !user) return;
     if (file.size > 20 * 1024 * 1024) {
-      toast.error('画像が大きすぎます（20MB まで）');
+      toast.error(tr.avatar.tooLarge);
       return;
     }
     setBusy(true);
     try {
       await uploadAvatar(user.id, file);
     } catch (err) {
-      toast.error(`アイコンを保存できませんでした: ${errorText(err)}`);
+      toast.error(tr.avatar.saveFailed(errorText(err)));
     } finally {
       setBusy(false);
     }
@@ -43,7 +45,7 @@ export default function AvatarSettings() {
     try {
       await removeAvatar(user.id);
     } catch (err) {
-      toast.error(`アイコンを削除できませんでした: ${errorText(err)}`);
+      toast.error(tr.avatar.deleteFailed(errorText(err)));
     } finally {
       setBusy(false);
     }
@@ -55,7 +57,7 @@ export default function AvatarSettings() {
         type="button"
         onClick={() => inputRef.current?.click()}
         disabled={busy}
-        aria-label="アイコンの画像を選ぶ"
+        aria-label={tr.avatar.choose}
         className="relative rounded-full group disabled:opacity-60"
       >
         <Avatar user={user} size={72} />
@@ -72,7 +74,7 @@ export default function AvatarSettings() {
             className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full border border-line-strong text-fg hover:bg-surface-2 transition-colors disabled:opacity-50"
           >
             <FiCamera size={14} aria-hidden="true" />
-            <span className="pill-text text-sm font-bold">{busy ? '保存中...' : hasAvatar ? '画像を変える' : '画像を選ぶ'}</span>
+            <span className="pill-text text-sm font-bold">{busy ? tr.avatar.saving : hasAvatar ? tr.avatar.change : tr.avatar.pick}</span>
           </button>
           {hasAvatar && (
             <button
@@ -82,11 +84,11 @@ export default function AvatarSettings() {
               className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-down hover:bg-down-soft transition-colors disabled:opacity-50"
             >
               <FiTrash2 size={14} aria-hidden="true" />
-              <span className="pill-text text-sm font-bold">削除</span>
+              <span className="pill-text text-sm font-bold">{tr.avatar.delete}</span>
             </button>
           )}
         </div>
-        <p className="text-xs text-fg-subtle">中央を正方形に切り抜いて使います</p>
+        <p className="text-xs text-fg-subtle">{tr.avatar.cropNote}</p>
       </div>
       <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={onPick} />
     </div>

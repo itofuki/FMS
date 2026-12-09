@@ -3,7 +3,8 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "../lib/supabaseClient";
 import LocaleLink from "./LocaleLink";
-import { useLocaleNavigate } from "../i18n";
+import { useLocaleNavigate, useT, type Dict } from "../i18n";
+import LangSwitch from "./LangSwitch";
 import type { User } from "@supabase/supabase-js";
 import { toast } from 'sonner';
 import { Segmented, SettingRow, SettingRows, Switch } from "./ui/SettingControls";
@@ -27,55 +28,25 @@ import { useLmsIssue } from "../lib/lmsStatus";
 
 type ClassStartAction = 'auto_open' | 'notify' | 'none';
 
-const DEADLINE_HOUR_OPTIONS: { value: string; label: string }[] = [
-  { value: 'off', label: '通知しない' },
-  { value: '72', label: '3日前' },
-  { value: '48', label: '2日前' },
-  { value: '24', label: '24時間前' },
-  { value: '12', label: '12時間前' },
-  { value: '6', label: '6時間前' },
-  { value: '3', label: '3時間前' },
-  { value: '1', label: '1時間前' },
-];
-
-const CLASS_START_OPTIONS: { value: ClassStartAction; label: string }[] = [
-  { value: 'notify', label: '通知する' },
-  { value: 'auto_open', label: '自動で開く' },
-  { value: 'none', label: '何もしない' },
-];
-
-// 授業の 5 分前に何をするかの短い説明
-const CLASS_START_HINTS: Record<ClassStartAction, string> = {
-  notify: '通知から出席ページか QR の読み取りを選べます',
-  auto_open: 'FMS を開いていれば出席ページを自動で開きます',
-  none: '何もしません',
-};
-
-const PUSH_STATE_MESSAGES: Record<PushState, string> = {
-  unsupported: 'このブラウザはプッシュ通知に対応していません。',
-  'needs-install': 'iPhone / iPad では、Safari の共有ボタンから「ホーム画面に追加」したアプリでのみ通知を受け取れます。',
-  denied: '通知がブロックされています。ブラウザ（または端末）の設定でこのサイトの通知を許可してください。',
-  disabled: 'この端末では通知がオフです。',
-  enabled: 'この端末で通知を受け取ります。',
-};
+// 文言は言語ごとの辞書の settings（deadlineOptions・classStartOptions・classStartHints・pushStates）
+const DEADLINE_HOUR_VALUES = ['off', '72', '48', '24', '12', '6', '3', '1'] as const;
+const CLASS_START_VALUES: ClassStartAction[] = ['notify', 'auto_open', 'none'];
 
 // 設定のタブ。admin・root の項目は、その権限を持つ人にだけタブとして出す（普通の人にはタブ自体を出さない）。
 // 名前は課題の「管理者モード」に合わせて日本語でそろえる（admin = 管理者、root = 開発者）
 type SettingGroup = 'general' | 'admin' | 'root';
-const GROUP_LABELS: Record<SettingGroup, string> = { general: '一般', admin: '管理者', root: '開発者' };
-
-// 右の列の目次に並べる項目（id は各カードの id）。group = どのタブに入るか
-const SECTIONS: { id: string; label: string; group: SettingGroup }[] = [
-  { id: 'settings-notify', label: '通知', group: 'general' },
-  { id: 'settings-courses', label: '時間割', group: 'general' },
-  { id: 'settings-calendar', label: 'カレンダー連携', group: 'general' },
-  { id: 'settings-display', label: '表示', group: 'general' },
-  { id: 'settings-account', label: 'アカウント', group: 'general' },
-  { id: 'settings-admin-defaults', label: 'コースの既定値', group: 'admin' },
-  { id: 'settings-admin-exceptions', label: '授業の予定', group: 'admin' },
-  { id: 'settings-root-menus', label: 'メニューの表示', group: 'root' },
-  { id: 'settings-root-roles', label: '権限の管理', group: 'root' },
-  { id: 'settings-root-attendlog', label: '送信の記録', group: 'root' },
+// 右の列の目次に並べる項目（id は各カードの id）。group = どのタブに入るか。名前は辞書の settings.sections・settings.groups
+const SECTIONS: { id: keyof Dict['settings']['sections']; group: SettingGroup }[] = [
+  { id: 'settings-notify', group: 'general' },
+  { id: 'settings-courses', group: 'general' },
+  { id: 'settings-calendar', group: 'general' },
+  { id: 'settings-display', group: 'general' },
+  { id: 'settings-account', group: 'general' },
+  { id: 'settings-admin-defaults', group: 'admin' },
+  { id: 'settings-admin-exceptions', group: 'admin' },
+  { id: 'settings-root-menus', group: 'root' },
+  { id: 'settings-root-roles', group: 'root' },
+  { id: 'settings-root-attendlog', group: 'root' },
 ];
 
 
@@ -85,6 +56,7 @@ type SettingProps = {
 
 export default function Setting({ onSettingsSaved }: SettingProps) {
   const navigate = useLocaleNavigate();
+  const tr = useT();
   const queryClient = useQueryClient();
   const { userRole, isRoot } = useUserProfile();
   const lmsIssue = useLmsIssue();
@@ -108,7 +80,7 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
   sectionsRef.current = sections;
 
   // 目次: いま画面のどの項目を見ているか
-  const [activeSection, setActiveSection] = useState(SECTIONS[0].id);
+  const [activeSection, setActiveSection] = useState<string>(SECTIONS[0].id);
 
   // 目次を押した直後は、スクロールの途中経過で表示が揺れないよう少しの間だけ追従を止める
   const followPausedUntilRef = useRef(0);
@@ -225,12 +197,12 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
     try {
       const next = pushState === 'enabled' ? await disablePush() : await enablePush();
       setPushState(next);
-      if (next === 'enabled') toast.success('この端末で通知を受け取ります。');
-      else if (next === 'denied') toast.error('通知が許可されませんでした。');
-      else toast.success('この端末の通知をオフにしました。');
+      if (next === 'enabled') toast.success(tr.settings.pushOn);
+      else if (next === 'denied') toast.error(tr.settings.pushDenied);
+      else toast.success(tr.settings.pushOff);
     } catch (e) {
       console.error('[Push Error]', e);
-      toast.error(`通知の設定に失敗しました: ${e instanceof Error ? e.message : String(e)}`);
+      toast.error(tr.settings.pushFailed(e instanceof Error ? e.message : String(e)));
     } finally {
       setIsPushBusy(false);
     }
@@ -240,9 +212,9 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
     if (!user) return;
     try {
       const { sent } = await sendTestPush(user.id);
-      toast.success(`テスト通知を送信しました（${sent}台）`);
+      toast.success(tr.settings.testSent(sent));
     } catch (e) {
-      toast.error(`テスト通知の送信に失敗しました: ${await pushErrorText(e)}`);
+      toast.error(tr.settings.testFailed(await pushErrorText(e)));
     }
   };
 
@@ -251,9 +223,9 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
     if (!user) return;
     try {
       const { sent } = await sendClassTestPush(user.id);
-      toast.success(`授業前の通知を送信しました（${sent}台）`);
+      toast.success(tr.settings.classTestSent(sent));
     } catch (e) {
-      toast.error(`送信に失敗しました: ${await pushErrorText(e)}`);
+      toast.error(tr.settings.sendFailed(await pushErrorText(e)));
     }
   };
 
@@ -291,7 +263,7 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
       // Supabase のエラーは Error ではなく { message, details, hint, code } の形なので、中身を取り出して見せる
       const e = error as { message?: string; details?: string; hint?: string; code?: string };
       const text = [e?.message, e?.details, e?.hint, e?.code && `(${e.code})`].filter(Boolean).join(' ') || String(error);
-      toast.error(`保存できませんでした: ${text}`, { duration: 15000 });
+      toast.error(tr.settings.saveFailed(text), { duration: 15000 });
     } finally {
       setSavingNotify(false);
     }
@@ -302,7 +274,7 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
     clearLmsSession();
     queryClient.clear();
     await supabase.auth.signOut();
-    toast.success("ログアウトしました。");
+    toast.success(tr.settings.loggedOut);
     navigate("/");
   };
 
@@ -323,11 +295,11 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
 
   return (
     <ChapterFrame
-      title="設定"
+      title={tr.settings.title}
       bare
       tabs={groups.length > 1 ? groups.map(g => ({
         key: g,
-        label: GROUP_LABELS[g],
+        label: tr.settings.groups[g],
         active: group === g,
         onSelect: () => {
           if (g === group) return;
@@ -341,8 +313,8 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
       <div className={`${PAGE_GRID} animate-in fade-in duration-300`}>
         {/* 右の列（広い画面）: 項目の目次と、保存が必要な項目の説明 */}
         <aside className={`hidden lg:block ${SIDE_WIDGET}`}>
-          <nav aria-label="設定の項目" className="px-5 py-4 border-b border-line">
-            <p className={SIDE_TITLE}>この画面の項目</p>
+          <nav aria-label={tr.settings.tocAria} className="px-5 py-4 border-b border-line">
+            <p className={SIDE_TITLE}>{tr.settings.toc}</p>
             <ul className="mt-2 space-y-1">
               {sections.map(sec => (
                 <li key={sec.id}>
@@ -354,14 +326,14 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
                       activeSection === sec.id ? 'bg-accent-soft text-accent font-semibold' : 'text-fg hover:bg-surface-3'
                     }`}
                   >
-                    <span className="text-sm">{sec.label}</span>
+                    <span className="text-sm">{tr.settings.sections[sec.id]}</span>
                   </button>
                 </li>
               ))}
             </ul>
           </nav>
           <p className="px-5 py-4 text-sm text-fg-muted leading-relaxed">
-            変更は、選んだ時点でその場で保存されます。
+            {tr.settings.autoSave}
           </p>
         </aside>
 
@@ -370,22 +342,22 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
           {/* 通常のタブ */}
           {group === 'general' && (<>
           {/* 通知（選んだ瞬間に保存） */}
-          <SettingsCard id="settings-notify" title="通知">
+          <SettingsCard id="settings-notify" title={tr.settings.sections['settings-notify']}>
             <SettingRows>
               {/* この端末で受け取るか（その場で反映） */}
               <SettingRow
-                label="この端末で受け取る"
-                hint={pushState && pushState !== 'enabled' && pushState !== 'disabled' ? PUSH_STATE_MESSAGES[pushState] : (
+                label={tr.settings.receiveHere}
+                hint={pushState && pushState !== 'enabled' && pushState !== 'disabled' ? tr.settings.pushStates[pushState] : (
                   <>
-                    締切や授業の前に、この端末へ通知します
+                    {tr.settings.receiveHint}
                     {/* オンのときだけ、届くかを確かめるリンクを添える */}
                     {pushState === 'enabled' && (
                       <span className="block mt-1">
                         <button type="button" onClick={handleTestPush} className="text-link font-semibold hover:underline">
-                          <span className="text-[13px]">テスト通知を送る</span>
+                          <span className="text-[13px]">{tr.settings.sendTest}</span>
                         </button>
                         <button type="button" onClick={handleClassTestPush} className="ml-3 text-link font-semibold hover:underline">
-                          <span className="text-[13px]">授業前の通知を試す</span>
+                          <span className="text-[13px]">{tr.settings.tryClass}</span>
                         </button>
                       </span>
                     )}
@@ -394,10 +366,10 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
                 hintTone={pushState === 'denied' || pushState === 'needs-install' ? 'warn' : 'muted'}
               >
                 {(pushState === 'enabled' || pushState === 'disabled') && (
-                  <Switch checked={pushState === 'enabled'} onChange={() => handleTogglePush()} label="この端末で通知を受け取る" disabled={isPushBusy} />
+                  <Switch checked={pushState === 'enabled'} onChange={() => handleTogglePush()} label={tr.settings.receiveSwitch} disabled={isPushBusy} />
                 )}
               </SettingRow>
-              <SettingRow label="課題の締切" hint="未完了の課題を知らせる時間" htmlFor="deadline-reminder">
+              <SettingRow label={tr.settings.deadline} hint={tr.settings.deadlineHint} htmlFor="deadline-reminder">
                 <select
                   id="deadline-reminder"
                   value={deadlineHours === null ? 'off' : String(deadlineHours)}
@@ -405,13 +377,13 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
                   disabled={savingNotify}
                   className="w-32 h-9 bg-surface border border-line-strong rounded-md px-2.5 text-fg outline-none text-sm focus:border-accent transition-colors"
                 >
-                  {DEADLINE_HOUR_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  {DEADLINE_HOUR_VALUES.map((v) => <option key={v} value={v}>{tr.settings.deadlineOptions[v]}</option>)}
                 </select>
               </SettingRow>
-              <SettingRow label="授業の 5 分前" hint={CLASS_START_HINTS[classStartAction]} stack>
+              <SettingRow label={tr.settings.classStart} hint={tr.settings.classStartHints[classStartAction]} stack>
                 <Segmented
-                  label="授業の 5 分前"
-                  options={CLASS_START_OPTIONS}
+                  label={tr.settings.classStart}
+                  options={CLASS_START_VALUES.map((value) => ({ value, label: tr.settings.classStartOptions[value] }))}
                   value={classStartAction}
                   onChange={(val) => { if (!savingNotify) saveNotify({ classStartAction: val }); }}
                   disabled={savingNotify}
@@ -421,47 +393,51 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
           </SettingsCard>
 
           {/* 時間割。読み取れなかった曜日・時限や教室を手で入れる（その場で反映） */}
-          <SettingsCard id="settings-courses" title="時間割" description="LMS のコースから自動で作ります。時間割に出す授業を選べます。">
+          <SettingsCard id="settings-courses" title={tr.settings.sections['settings-courses']} description={tr.settings.coursesDesc}>
             <LmsCourseSettings userId={user.id} onChanged={onSettingsSaved} />
           </SettingsCard>
 
           {/* カレンダー連携（その場で反映） */}
-          <SettingsCard id="settings-calendar" title="カレンダー連携" description="時間割と課題の締切を、iPhone や Google のカレンダーに表示します。">
+          <SettingsCard id="settings-calendar" title={tr.settings.sections['settings-calendar']} description={tr.settings.calendarDesc}>
             <CalendarFeedSettings userId={user.id} />
           </SettingsCard>
 
           {/* 表示（その場で反映。この端末だけ） */}
-          <SettingsCard id="settings-display" title="表示">
+          <SettingsCard id="settings-display" title={tr.settings.sections['settings-display']}>
             <SettingRows>
-              <SettingRow label="テーマ" hint="この端末だけに反映されます" stack>
+              <SettingRow label={tr.settings.theme} hint={tr.settings.themeHint} stack>
                 <ThemeSelector />
+              </SettingRow>
+              {/* 言語（日本語 ⇔ English。URL が /en に変わる） */}
+              <SettingRow label={tr.settings.language} hint={tr.settings.languageHint}>
+                <LangSwitch className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border border-line-strong text-sm font-semibold text-fg hover:bg-surface-3 transition-colors" />
               </SettingRow>
             </SettingRows>
           </SettingsCard>
 
           {/* アカウント */}
-          <SettingsCard id="settings-account" title="アカウント">
+          <SettingsCard id="settings-account" title={tr.settings.sections['settings-account']}>
             {/* アイコン（画像を選ぶとすぐ保存） */}
             <div className="mb-4"><AvatarSettings /></div>
             <SettingRows>
               {/* LMS の名前と ID。LMS のトークンが切れていれば、ログイン画面で入れ直す案内を出す */}
               <SettingRow
                 label={user.user_metadata?.full_name || `@${user.user_metadata?.lms_username ?? ''}`}
-                hint={user.user_metadata?.full_name ? `@${user.user_metadata?.lms_username ?? ''} でログイン中` : 'ログイン中'}
+                hint={user.user_metadata?.full_name ? tr.settings.loggedInAs(user.user_metadata?.lms_username ?? '') : tr.settings.loggedIn}
               >
                 {lmsIssue === 'expired' || !getLmsSession() ? (
                   <LocaleLink to="/login?relogin=1" className="inline-flex items-center h-8 px-3.5 rounded-full bg-warn-soft text-warn hover:underline">
-                    <span className="pill-text text-sm font-bold">LMS に再ログイン</span>
+                    <span className="pill-text text-sm font-bold">{tr.settings.lmsRelogin}</span>
                   </LocaleLink>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-up">
-                    <span className="w-2 h-2 rounded-full bg-up" aria-hidden="true" />LMS に接続中
+                    <span className="w-2 h-2 rounded-full bg-up" aria-hidden="true" />{tr.settings.lmsConnected}
                   </span>
                 )}
               </SettingRow>
               <div className="py-3">
                 <button onClick={handleLogout} className="h-9 px-4 -ml-4 rounded-full text-down hover:bg-down-soft transition-colors">
-                  <span className="text-[15px] font-bold">ログアウト</span>
+                  <span className="text-[15px] font-bold">{tr.settings.logout}</span>
                 </button>
               </div>
             </SettingRows>
@@ -472,10 +448,10 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
           {/* 管理者だけ: コースの既定値（曜日・時限・時刻・教室）と、授業の予定（休み・休講・補講など） */}
           {isAdmin && group === 'admin' && (
             <>
-            <SettingsCard id="settings-admin-defaults" title="コースの既定値" description="コースごとの曜日・時限・時刻・教室・担当の先生の既定値です。学生の時間割はこの値を使います。授業ではない名目上のコースも指定できます。">
+            <SettingsCard id="settings-admin-defaults" title={tr.settings.sections['settings-admin-defaults']} description={tr.settings.adminDefaultsDesc}>
               <AdminCourseDefaults onChanged={onSettingsSaved} />
             </SettingsCard>
-            <SettingsCard id="settings-admin-exceptions" title="授業の予定" description="休み（長期休み・休校日）・休講・時刻や教室の変更・補講と、LMS にない臨時授業を、日付を指定して登録します。その日は時間割・授業前の通知・カレンダー連携でこちらを優先します。">
+            <SettingsCard id="settings-admin-exceptions" title={tr.settings.sections['settings-admin-exceptions']} description={tr.settings.adminExceptionsDesc}>
               <AdminClassExceptions onChanged={onSettingsSaved} />
             </SettingsCard>
             </>
@@ -484,13 +460,13 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
           {/* 開発者（root）だけ: サブメニューの表示・並び順と、権限の管理（ほかのアカウントを管理者にする・外す） */}
           {isRoot && group === 'root' && (
             <>
-            <SettingsCard id="settings-root-menus" title="メニューの表示" description="サブメニューを全員に見せるかどうかと、並び順を変えます（テスト期間だけテスト対策を出す、など）。隠してもデータは消えません。">
+            <SettingsCard id="settings-root-menus" title={tr.settings.sections['settings-root-menus']} description={tr.settings.rootMenusDesc}>
               <RootMenuVisibility />
             </SettingsCard>
-            <SettingsCard id="settings-root-roles" title="権限の管理" description="アカウントを管理者にしたり、管理者から外したりします。">
+            <SettingsCard id="settings-root-roles" title={tr.settings.sections['settings-root-roles']} description={tr.settings.rootRolesDesc}>
               <RootRoles />
             </SettingsCard>
-            <SettingsCard id="settings-root-attendlog" title="送信の記録" description="FMS から LMS に出席や課題の提出を送ったときの記録です（この端末の直近 20 件。不具合の調査用）。パスワード・ログイン用のトークン・ファイルの中身は残していません。">
+            <SettingsCard id="settings-root-attendlog" title={tr.settings.sections['settings-root-attendlog']} description={tr.settings.rootLogDesc}>
               <AttendanceLogView />
             </SettingsCard>
             </>
