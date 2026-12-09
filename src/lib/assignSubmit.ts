@@ -9,6 +9,7 @@
  * LMS の提出に書き込むのは 3 だけ。本人が確認の画面で「提出する」を押したときだけ呼ぶ。
  */
 import { LMS_BASE, withLmsToken } from './lms';
+import { currentT } from '../i18n';
 
 export type AssignInfo = {
   id: number;
@@ -171,7 +172,7 @@ async function uploadToDraft(token: string, itemid: number, file: Blob, filename
   const data = await res.json();
   if (!Array.isArray(data) || !data[0]?.itemid) {
     const e = data as { error?: string; errorcode?: string };
-    throw new Error(`アップロードに失敗（${filename}）: ${e?.errorcode ?? ''} ${e?.error ?? res.status}`);
+    throw new Error(currentT().submit.uploadFileFailed(filename, `${e?.errorcode ?? ''} ${e?.error ?? res.status}`));
   }
   return Number(data[0].itemid);
 }
@@ -198,7 +199,7 @@ export async function submitFiles(
     // 残す提出済みのファイルは、LMS から取り出して上げ直す（保存のたびに丸ごと置き換わるため）
     for (const f of keep) {
       const res = await fetch(withLmsToken(f.fileurl, token));
-      if (!res.ok) throw new Error(`提出済みのファイルを読めませんでした（${f.filename}）: HTTP ${res.status}`);
+      if (!res.ok) throw new Error(currentT().submit.readFileFailed(f.filename, res.status));
       itemid = await uploadToDraft(token, itemid, await res.blob(), f.filename);
       opts.onProgress?.(++done, total);
     }

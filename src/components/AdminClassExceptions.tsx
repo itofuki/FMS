@@ -18,10 +18,11 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { FiEdit2, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { supabase } from '../lib/supabaseClient';
-import { fetchCourseOptions } from '../lib/courses';
+import { courseLabel, fetchCourseOptions } from '../lib/courses';
 import { dbErrorText } from '../lib/dbError';
 import { planOf } from '../lib/classChangePlan';
-import { WEEKDAY_LABELS, nowInJst, periodTime, toYmd, type Weekday } from '../lib/schedule';
+import { nowInJst, periodTime, toYmd, type Weekday } from '../lib/schedule';
+import { formatMonthDayWeekday, formatYearMonth, useLang, useT, weekdayShort, type Dict, type Lang } from '../i18n';
 
 type Kind = 'change' | 'cancel' | 'extra';
 type LmsCourse = { course_id: number; name: string; fullname: string; wday: Weekday | null; periods: number[] | null };
@@ -48,25 +49,15 @@ type ExtraRow = {
 /** id・source: 編集中の登録とその保存先（新しく登録するときは空）。name: 臨時授業の名前 */
 type Draft = { id?: number; source?: 'exception' | 'extra'; name: string; courseId: string; courseCode: string; date: string; periods: number[]; times: Record<number, { start: string; end: string }>; rooms: Record<number, string>; note: string; nameEn: string; noteEn: string };
 
-const KIND_LABEL: Record<Kind, string> = { change: '変更', cancel: '休講', extra: '補講' };
 const KIND_CLASS: Record<Kind, string> = {
   change: 'bg-warn-soft text-warn border-warn/40',
   cancel: 'bg-down-soft text-down border-down/40',
   extra: 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/40',
 };
-const WD = ['日', '月', '火', '水', '木', '金', '土'];
 const hm = (v: string | null) => (v ? v.slice(0, 5) : '');
-const dateLabel = (ymd: string) => {
-  const [y, m, d] = ymd.split('-').map(Number);
-  return `${m}/${d}（${WD[new Date(y, m - 1, d).getDay()]}）`;
-};
 /** 期間の日数（両端を含む） */
 const daysOf = (start: string, end: string) =>
   Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000) + 1;
-/** 休みの期間（12/24（木）〜1/6（水）（14日間）。1 日だけなら 12/24（木）） */
-const breakPeriodText = (b: { start_date: string; end_date: string }) =>
-  b.start_date === b.end_date ? dateLabel(b.start_date) : `${dateLabel(b.start_date)}〜${dateLabel(b.end_date)}（${daysOf(b.start_date, b.end_date)}日間）`;
-const monthLabel = (ymd: string) => `${Number(ymd.slice(0, 4))}年${Number(ymd.slice(5, 7))}月`;
 /** 授業の選択肢のうち「LMS にない授業（臨時授業）」 */
 const TEMP = 'temp';
 const TEMP_CLASS = 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/40';
@@ -116,14 +107,10 @@ type Translation = { name: string; note: string };
 /** 一覧の 1 件（休み・授業の変更・臨時授業） */
 type ListItem = { type: 'break'; date: string; row: BreakRow } | { type: 'ex'; date: string; row: Row } | { type: 'temp'; date: string; row: ExtraRow };
 type Filter = 'all' | 'break' | 'class' | 'temp';
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'all', label: 'すべて' }, { key: 'break', label: '休み' }, { key: 'class', label: '授業' }, { key: 'temp', label: '臨時授業' },
-];
+const FILTERS: Filter[] = ['all', 'break', 'class', 'temp'];
 /** 登録の種類（入力欄のいちばん上で選ぶ） */
 type Mode = 'class' | 'temp' | 'break';
-const MODES: { key: Mode; label: string }[] = [
-  { key: 'class', label: '授業（休講・変更・補講）' }, { key: 'temp', label: '臨時授業' }, { key: 'break', label: '休み' },
-];
+const MODES: Mode[] = ['class', 'temp', 'break'];
 const ROW_CLASS = 'flex items-start justify-between gap-3 px-4 py-2.5 border-t border-line first:border-t-0';
 /** 休みの中の予定（休みの行の下に字下げして出す） */
 const NESTED_CLASS = 'relative pl-9 before:absolute before:left-[1.1rem] before:inset-y-0 before:border-l-2 before:border-line-strong';
@@ -135,11 +122,11 @@ function breakFor(breaks: BreakRow[], date: string, courseCode: string): BreakRo
 }
 
 /** 登録される内容の説明（例: 休講（2限）） */
-function planLabel(kind: Kind, periods: number[] | null): string {
-  const ps = periods?.length ? `（${[...periods].sort((a, b) => a - b).join('・')}限）` : '';
-  if (kind === 'cancel') return periods ? `休講${ps}` : '休講（この日の全時限）';
-  if (kind === 'extra') return `補講・振替${ps}`;
-  return '時刻・教室・時限の変更';
+function planLabel(kind: Kind, periods: number[] | null, tr: Dict, lang: Lang): string {
+  const ps = periods?.length ? tr.classEvents.planPeriods([...periods].sort((a, b) => a - b).join(lang === 'en' ? ',' : '・')) : '';
+  if (kind === 'cancel') return periods ? tr.classEvents.planCancel(ps) : tr.classEvents.planCancelAll;
+  if (kind === 'extra') return tr.classEvents.planExtra(ps);
+  return tr.classEvents.planChange;
 }
 
 /** その曜日の、今日以降でいちばん近い日（YYYY-MM-DD） */
@@ -169,6 +156,27 @@ const usualRoomOf = (usual: Usual | null, p: number) => usual?.rooms[p] ?? usual
 const inputClass = 'h-9 bg-surface border border-line-strong rounded-md px-2.5 text-sm text-fg';
 
 export default function AdminClassExceptions({ onChanged }: { onChanged?: () => void }) {
+  const tr = useT();
+  const lang = useLang();
+  const KIND_LABEL = tr.classEvents.kinds;
+  /** 日付（12/24（木） / Thu, Dec 24） */
+  const dateLabel = (ymd: string) => formatMonthDayWeekday(lang, ymd);
+  /** 休みの期間（12/24（木）〜1/6（水）（14日間）。1 日だけなら 12/24（木）） */
+  const breakPeriodText = (b: { start_date: string; end_date: string }) =>
+    b.start_date === b.end_date ? dateLabel(b.start_date) : `${tr.admin.range(dateLabel(b.start_date), dateLabel(b.end_date))}${tr.classEvents.days(daysOf(b.start_date, b.end_date))}`;
+  /** 時限の並び（1・2限 / P1,2） */
+  const periodsText = (ps: number[]) => tr.admin.periods([...ps].sort((a, b) => a - b).join(lang === 'en' ? ',' : '・'));
+  /** 時限ごとの時刻・教室の要約（入っていなければ false） */
+  const timesSummary = (pt: Record<string, { start?: string | null; end?: string | null; room?: string | null }> | null) =>
+    Object.values(pt ?? {}).some((t) => t.start || t.end) && tr.classEvents.times(Object.entries(pt ?? {})
+      .filter(([, t]) => t.start || t.end)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([p, t]) => `${tr.admin.periodN(p)} ${tr.admin.range(t.start ?? '', t.end ?? '')}`).join(tr.admin.sep));
+  const roomsSummary = (pt: Record<string, { start?: string | null; end?: string | null; room?: string | null }> | null) =>
+    Object.values(pt ?? {}).some((t) => t.room) && tr.classEvents.room(Object.entries(pt ?? {})
+      .filter(([, t]) => t.room)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([p, t]) => `${tr.admin.periodN(p)} ${t.room}`).join(tr.admin.sep));
   const [courses, setCourses] = useState<LmsCourse[]>([]);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [extraRows, setExtraRows] = useState<ExtraRow[]>([]);
@@ -192,9 +200,9 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   /** 今日以降にかかる休み */
   const loadBreaks = useCallback(async (): Promise<BreakRow[]> => {
     const { data, error } = await supabase.from('class_events').select('id, name, course_code, start_date, end_date, note').eq('kind', 'break').gte('end_date', today).order('start_date');
-    if (error) toast.error(`休みを読めませんでした: ${dbErrorText(error)}`);
+    if (error) toast.error(tr.classEvents.loadBreaksFailed(dbErrorText(error)));
     return (data ?? []) as BreakRow[];
-  }, [today]);
+  }, [today, tr]);
 
   const load = useCallback(async () => {
     const [c, r, o, d, x, b] = await Promise.all([
@@ -219,24 +227,24 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     // 英語の訳（今出している予定の分だけ）
     const ids = [...(r.data ?? []), ...(x.data ?? []), ...b].map((e) => (e as { id: number }).id);
     if (ids.length) {
-      const { data: tr, error: trError } = await supabase.from('class_event_translations').select('event_id, name, note').eq('lang', 'en').in('event_id', ids);
-      if (trError) toast.error(`英語の訳を読めませんでした: ${dbErrorText(trError)}`);
-      setTranslations(Object.fromEntries((tr ?? []).map((t) => [t.event_id as number, { name: (t.name as string | null) ?? '', note: (t.note as string | null) ?? '' }])));
+      const { data: enRows, error: trError } = await supabase.from('class_event_translations').select('event_id, name, note').eq('lang', 'en').in('event_id', ids);
+      if (trError) toast.error(tr.classEvents.loadTrFailed(dbErrorText(trError)));
+      setTranslations(Object.fromEntries((enRows ?? []).map((t) => [t.event_id as number, { name: (t.name as string | null) ?? '', note: (t.note as string | null) ?? '' }])));
     } else setTranslations({});
-    if (x.error) toast.error(`臨時授業を読めませんでした: ${dbErrorText(x.error)}`);
+    if (x.error) toast.error(tr.classEvents.loadTempFailed(dbErrorText(x.error)));
     setExtraRows((x.data ?? []) as ExtraRow[]);
-    if (c.error) toast.error(`コースの一覧を読めませんでした: ${dbErrorText(c.error)}`);
+    if (c.error) toast.error(tr.classEvents.loadCoursesFailed(dbErrorText(c.error)));
     setCourseDefaults((d.data ?? []) as CourseDefault[]);
-    if (r.error) toast.error(`授業の変更を読めませんでした: ${dbErrorText(r.error)}`);
+    if (r.error) toast.error(tr.classEvents.loadChangesFailed(dbErrorText(r.error)));
     setCourses(((c.data ?? []) as LmsCourse[]).sort((a, b) => a.name.localeCompare(b.name, 'ja')));
     setRows((r.data ?? []) as Row[]);
     setCourseOptions(o);
-  }, [today, loadBreaks]);
+  }, [today, loadBreaks, tr]);
 
   useEffect(() => { load(); }, [load]);
 
-  const courseName = (id: number) => courses.find((c) => c.course_id === id)?.name ?? `コース ${id}`;
-  const targetName = (code: string | null) => (code ? courseOptions.find((o) => o.code === code)?.name ?? code : '');
+  const courseName = (id: number) => courses.find((c) => c.course_id === id)?.name ?? tr.classEvents.courseN(id);
+  const targetName = (code: string | null) => (code ? courseLabel(code, lang) : '');
 
   // 一覧: 休み・授業の変更・臨時授業を日付の順に並べる（同じ日なら休みが先）。
   // 休みの中の予定（その休みの対象に当てはまるもの）は字下げし、月の見出しは字下げしない行にだけ付ける
@@ -255,12 +263,12 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       else if (filter === 'all' && openBreak && item.date <= openBreak.end_date
         && (openBreak.course_code == null || openBreak.course_code === item.row.course_code)) nested = true;
       else openBreak = null;
-      const m = monthLabel(item.date);
+      const m = formatYearMonth(lang, Number(item.date.slice(0, 4)), Number(item.date.slice(5, 7)));
       const month = !nested && m !== lastMonth ? m : null;
       if (month) lastMonth = m;
       return { item, nested, month };
     });
-  }, [listItems, filter]);
+  }, [listItems, filter, lang]);
 
   // 臨時授業（LMS にない授業）を登録・編集しているか
   const isTemp = draft?.courseId === TEMP;
@@ -289,13 +297,13 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   // 入力の確認（足りないものがあれば、その理由）
   const problem = useMemo(() => {
     if (!draft) return null;
-    if (!draft.courseId) return '授業を選んでください';
-    if (draft.courseId === TEMP && !draft.name.trim()) return '授業名を入れてください';
-    if (!draft.date) return '日付を選んでください';
+    if (!draft.courseId) return tr.classEvents.pickClass;
+    if (draft.courseId === TEMP && !draft.name.trim()) return tr.classEvents.needName;
+    if (!draft.date) return tr.classEvents.pickDate;
     const bad = selected.find((p) => { const t = draft.times[p]; return t?.start && t?.end && t.start >= t.end; });
-    if (bad) return `${bad}限: 終了は開始より後にしてください`;
-    if (isTemp || offDay) return selected.length === 0 ? '時限を選んでください' : null;
-    if (!plan) return selected.length === 0 ? '時限を選んでください' : '既定値から、時限・時刻・教室のどれかを変えてください（時限をすべて外すと休講になります）';
+    if (bad) return tr.admin.endAfterStart(bad);
+    if (isTemp || offDay) return selected.length === 0 ? tr.classEvents.pickPeriods : null;
+    if (!plan) return selected.length === 0 ? tr.classEvents.pickPeriods : tr.classEvents.changeSomething;
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, usual, plan]);
@@ -307,7 +315,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     const { error } = name || note
       ? await supabase.from('class_event_translations').upsert({ event_id: eventId, lang: 'en', name: name || null, note: note || null })
       : await supabase.from('class_event_translations').delete().eq('event_id', eventId).eq('lang', 'en');
-    if (error) toast.error(`英語の訳を保存できませんでした: ${dbErrorText(error)}`);
+    if (error) toast.error(tr.classEvents.saveTrFailed(dbErrorText(error)));
   };
 
   /** 臨時授業（LMS にない授業）を、授業なしの補講として保存する。授業の変更から切り替えて編集したときは、その登録を書き換える */
@@ -341,7 +349,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     if (!error && saved) await saveTranslation(saved.id as number, d.nameEn, d.noteEn);
     setSaving(false);
     if (error) {
-      toast.error(`登録できませんでした: ${dbErrorText(error)}`);
+      toast.error(tr.classEvents.addFailed(dbErrorText(error)));
       return;
     }
     setDraft(null);
@@ -366,10 +374,10 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     // 編集で授業・日・対象を変えて、ほかの登録と重なるとき
     const clash = editingId != null && rows?.find((r) => r.id !== editingId && r.course_id === courseId && (r.course_code ?? null) === code && r.date === draft.date);
     if (clash) {
-      toast.error(`${dateLabel(draft.date)} の${courseName(courseId)}には、ほかの変更が登録されています。先にそちらを削除してください。`);
+      toast.error(tr.classEvents.otherChange(dateLabel(draft.date), courseName(courseId)));
       return;
     }
-    if (existing && editingId == null && !window.confirm(`${dateLabel(draft.date)} の${courseName(courseId)}には、すでに変更（${KIND_LABEL[existing.kind]}）が登録されています。置き換えますか？`)) return;
+    if (existing && editingId == null && !window.confirm(tr.classEvents.confirmReplace(dateLabel(draft.date), courseName(courseId), KIND_LABEL[existing.kind]))) return;
     setSaving(true);
     // 時限: 休講は休む時限（空ならその日の全時限）、補講は足す時限、変更はその日の時限（空なら既定値どおり）
     const periods = plan.periods;
@@ -406,7 +414,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     if (!error && saved) await saveTranslation(saved.id as number, '', draft.noteEn);
     setSaving(false);
     if (error) {
-      toast.error(`登録できませんでした: ${dbErrorText(error)}`);
+      toast.error(tr.classEvents.addFailed(dbErrorText(error)));
       return;
     }
     if (fromTemp != null && existing) await supabase.from('class_events').delete().eq('id', fromTemp);
@@ -416,10 +424,10 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   };
 
   const removeTemp = async (row: ExtraRow) => {
-    if (!window.confirm(`${dateLabel(row.date)} の臨時授業「${row.name}」を削除しますか？`)) return;
+    if (!window.confirm(tr.classEvents.confirmDeleteTemp(dateLabel(row.date), row.name))) return;
     const { error } = await supabase.from('class_events').delete().eq('id', row.id);
     if (error) {
-      toast.error(`削除できませんでした: ${dbErrorText(error)}`);
+      toast.error(tr.admin.deleteFailed(dbErrorText(error)));
       return;
     }
     await load();
@@ -427,17 +435,17 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   };
 
   const remove = async (row: Row) => {
-    if (!window.confirm(`${dateLabel(row.date)} ${courseName(row.course_id)} の${KIND_LABEL[row.kind]}を削除しますか？`)) return;
+    if (!window.confirm(tr.classEvents.confirmDeleteEx(dateLabel(row.date), courseName(row.course_id), KIND_LABEL[row.kind]))) return;
     const { error } = await supabase.from('class_events').delete().eq('id', row.id);
     if (error) {
-      toast.error(`削除できませんでした: ${dbErrorText(error)}`);
+      toast.error(tr.admin.deleteFailed(dbErrorText(error)));
       return;
     }
     await load();
     onChanged?.();
   };
 
-  if (rows === null) return <p className="text-sm text-fg-muted">読み込み中...</p>;
+  if (rows === null) return <p className="text-sm text-fg-muted">{tr.admin.loading}</p>;
 
   /**
    * 入力を変える。授業・対象・種類が変わったら、いつもの授業の時限・時刻・教室を入れ直す（そこから変えてもらう）。
@@ -546,9 +554,9 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
 
   // ---- 休み ----
   const breakProblem = !breakDraft ? null
-    : !breakDraft.name.trim() ? '名前を入れてください'
-      : !breakDraft.start || !breakDraft.end ? '期間を選んでください'
-        : breakDraft.end < breakDraft.start ? '最後の日は、最初の日と同じか後にしてください' : null;
+    : !breakDraft.name.trim() ? tr.classEvents.needBreakName
+      : !breakDraft.start || !breakDraft.end ? tr.classEvents.pickRange
+        : breakDraft.end < breakDraft.start ? tr.classEvents.badRange : null;
 
   const startEditBreak = (b: BreakRow) => {
     setDraft(null);
@@ -573,7 +581,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     if (!error && saved) await saveTranslation(saved.id as number, breakDraft.nameEn, breakDraft.noteEn);
     setSaving(false);
     if (error) {
-      toast.error(`保存できませんでした: ${dbErrorText(error)}`);
+      toast.error(tr.admin.saveFailed(dbErrorText(error)));
       return;
     }
     setBreakDraft(null);
@@ -582,10 +590,10 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
   };
 
   const removeBreak = async (b: BreakRow) => {
-    if (!window.confirm(`休み「${b.name}」（${breakPeriodText(b)}）を削除しますか？`)) return;
+    if (!window.confirm(tr.classEvents.confirmDeleteBreak(b.name, breakPeriodText(b)))) return;
     const { error } = await supabase.from('class_events').delete().eq('id', b.id);
     if (error) {
-      toast.error(`削除できませんでした: ${dbErrorText(error)}`);
+      toast.error(tr.admin.deleteFailed(dbErrorText(error)));
       return;
     }
     await load();
@@ -615,21 +623,21 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     <li className={`${ROW_CLASS} bg-surface-2`}>
       <div className="min-w-0 text-sm">
         <p className="flex items-center gap-2">
-          <span className={`flex-shrink-0 inline-flex items-center h-5 px-2 rounded-full border text-xs font-bold ${BREAK_CLASS}`}><span className="pill-text">休み</span></span>
+          <span className={`flex-shrink-0 inline-flex items-center h-5 px-2 rounded-full border text-xs font-bold ${BREAK_CLASS}`}><span className="pill-text">{tr.classEvents.breakPill}</span></span>
           <span className="font-semibold text-fg truncate">{b.name}</span>
-          {b.start_date <= today && <span className="flex-shrink-0 text-xs text-fg-muted">期間中</span>}
+          {b.start_date <= today && <span className="flex-shrink-0 text-xs text-fg-muted">{tr.classEvents.ongoing}</span>}
         </p>
         <p className="mt-1 text-fg-muted">
           <span className="font-semibold text-fg tabular-nums">{breakPeriodText(b)}</span>
           {[
-            targetName(b.course_code) ? `対象 ${targetName(b.course_code)}` : '全コース共通',
+            targetName(b.course_code) ? tr.classEvents.targetIs(targetName(b.course_code)) : tr.admin.allCourses,
             b.note,
           ].filter(Boolean).map((t) => <span key={String(t)}><span className="mx-1.5 text-fg-subtle">·</span>{t}</span>)}
         </p>
       </div>
       <span className="flex-shrink-0 flex items-center gap-1">
-        <button type="button" aria-label="編集" onClick={() => startEditBreak(b)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
-        <button type="button" aria-label="削除" onClick={() => removeBreak(b)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
+        <button type="button" aria-label={tr.admin.edit} onClick={() => startEditBreak(b)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
+        <button type="button" aria-label={tr.admin.delete} onClick={() => removeBreak(b)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
       </span>
     </li>
   );
@@ -639,30 +647,24 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
 <li key={`t${temp.id}`} className={`${ROW_CLASS} ${nested ? NESTED_CLASS : ''}`}>
       <div className="min-w-0 text-sm">
         <p className="flex items-center gap-2">
-          <span className={`flex-shrink-0 inline-flex items-center h-5 px-2 rounded-full border text-xs font-bold ${TEMP_CLASS}`}><span className="pill-text">臨時</span></span>
+          <span className={`flex-shrink-0 inline-flex items-center h-5 px-2 rounded-full border text-xs font-bold ${TEMP_CLASS}`}><span className="pill-text">{tr.classEvents.tempPill}</span></span>
           <span className="font-semibold text-fg truncate">{temp.name}</span>
         </p>
         <p className="mt-1 text-fg-muted">
           <span className="font-semibold text-fg tabular-nums">{dateLabel(temp.date)}</span>
           {[
-            `${[...temp.periods].sort((a, b) => a - b).join('・')}限`,
-            Object.values(temp.period_times ?? {}).some((t) => t.start || t.end) && `時刻 ${Object.entries(temp.period_times ?? {})
-              .filter(([, t]) => t.start || t.end)
-              .sort(([a], [b]) => Number(a) - Number(b))
-              .map(([p, t]) => `${p}限 ${t.start ?? ''}〜${t.end ?? ''}`).join('・')}`,
-            Object.values(temp.period_times ?? {}).some((t) => t.room) && `教室 ${Object.entries(temp.period_times ?? {})
-              .filter(([, t]) => t.room)
-              .sort(([a], [b]) => Number(a) - Number(b))
-              .map(([p, t]) => `${p}限 ${t.room}`).join('・')}`,
-            temp.classroom && `教室 ${temp.classroom}`,
-            targetName(temp.course_code) && `対象 ${targetName(temp.course_code)}`,
+            periodsText(temp.periods),
+            timesSummary(temp.period_times),
+            roomsSummary(temp.period_times),
+            temp.classroom && tr.classEvents.room(temp.classroom),
+            targetName(temp.course_code) && tr.classEvents.targetIs(targetName(temp.course_code)),
             temp.note,
           ].filter(Boolean).map((t) => <span key={String(t)}><span className="mx-1.5 text-fg-subtle">·</span>{t}</span>)}
         </p>
       </div>
       <span className="flex-shrink-0 flex items-center gap-1">
-        <button type="button" aria-label="編集" onClick={() => startEditTemp(temp)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
-        <button type="button" aria-label="削除" onClick={() => removeTemp(temp)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
+        <button type="button" aria-label={tr.admin.edit} onClick={() => startEditTemp(temp)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
+        <button type="button" aria-label={tr.admin.delete} onClick={() => removeTemp(temp)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
       </span>
     </li>
   );
@@ -683,24 +685,18 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
           <p className="mt-1 text-fg-muted">
             <span className="font-semibold text-fg tabular-nums">{dateLabel(r.date)}</span>
             {[
-              ps.length > 0 && `${[...ps].sort((a, b) => a - b).join('・')}限`,
-              Object.values(r.period_times ?? {}).some((t) => t.start || t.end) && `時刻 ${Object.entries(r.period_times ?? {})
-                .filter(([, t]) => t.start || t.end)
-                .sort(([a], [b]) => Number(a) - Number(b))
-                .map(([p, t]) => `${p}限 ${t.start ?? ''}〜${t.end ?? ''}`).join('・')}`,
-              Object.values(r.period_times ?? {}).some((t) => t.room) && `教室 ${Object.entries(r.period_times ?? {})
-                .filter(([, t]) => t.room)
-                .sort(([a], [b]) => Number(a) - Number(b))
-                .map(([p, t]) => `${p}限 ${t.room}`).join('・')}`,
-              r.classroom && `教室 ${r.classroom}`,
-              targetName(r.course_code) && `対象 ${targetName(r.course_code)}`,
+              ps.length > 0 && periodsText(ps),
+              timesSummary(r.period_times),
+              roomsSummary(r.period_times),
+              r.classroom && tr.classEvents.room(r.classroom),
+              targetName(r.course_code) && tr.classEvents.targetIs(targetName(r.course_code)),
               r.note,
             ].filter(Boolean).map((t) => <span key={String(t)}><span className="mx-1.5 text-fg-subtle">·</span>{t}</span>)}
           </p>
         </div>
         <span className="flex-shrink-0 flex items-center gap-1">
-          <button type="button" aria-label="編集" onClick={() => startEdit(r)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
-          <button type="button" aria-label="削除" onClick={() => remove(r)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
+          <button type="button" aria-label={tr.admin.edit} onClick={() => startEdit(r)} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
+          <button type="button" aria-label={tr.admin.delete} onClick={() => remove(r)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
         </span>
       </li>
     );
@@ -710,8 +706,8 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
     <div className="space-y-3">
       {/* 絞り込み（種類ごと） */}
       {listItems.length > 0 && (
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="種類で絞り込む">
-          {FILTERS.map((f) => (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={tr.classEvents.filterBy}>
+          {FILTERS.map((key) => ({ key, label: tr.classEvents.filters[key] })).map((f) => (
             <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}
               className={`h-8 px-3 rounded-full border text-sm font-semibold transition-colors ${filter === f.key ? 'bg-accent-soft border-accent text-accent' : 'bg-surface border-line text-fg-muted hover:text-fg'}`}>
               <span className="pill-text">{f.label}</span>
@@ -722,7 +718,7 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
 
       {/* 登録済み（今日以降）。日付の順に 1 つの一覧にし、月ごとに見出しを付ける。休みの中の予定は、休みの下に字下げして出す */}
       {shown.length === 0 ? (
-        <p className="text-sm text-fg-muted">{listItems.length === 0 ? 'これからの予定はありません。' : 'この種類の予定はありません。'}</p>
+        <p className="text-sm text-fg-muted">{listItems.length === 0 ? tr.classEvents.noUpcoming : tr.classEvents.noneOfKind}</p>
       ) : (
         <ul className="border border-line rounded-lg overflow-hidden">
           {shown.map(({ item, nested, month }) => (
@@ -738,16 +734,16 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
       {!draft && !breakDraft ? (
         <button type="button" onClick={() => setDraft({ ...emptyDraft(), date: today })} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full border border-line-strong text-fg hover:bg-surface-3 transition-colors">
           <FiPlus size={14} aria-hidden="true" />
-          <span className="pill-text text-sm font-bold">予定を登録</span>
+          <span className="pill-text text-sm font-bold">{tr.classEvents.add}</span>
         </button>
       ) : (
         <div id="ex-form" className="scroll-mt-20 rounded-lg bg-surface-2 px-4 py-3 space-y-3">
-          {editingId != null && <p className="text-sm font-bold text-fg">{mode === 'break' ? '休みを編集' : mode === 'temp' ? '臨時授業を編集' : '変更を編集'}</p>}
+          {editingId != null && <p className="text-sm font-bold text-fg">{mode === 'break' ? tr.classEvents.editBreak : mode === 'temp' ? tr.classEvents.editTemp : tr.classEvents.editChange}</p>}
           {/* 種類（下の欄が種類に合わせて変わる）。編集中は、休みとそれ以外のあいだでは切り替えない */}
           <div>
-            <p className="text-sm font-semibold text-fg mb-1">種類</p>
-            <div role="radiogroup" aria-label="種類" className="inline-flex flex-wrap rounded-md border border-line overflow-hidden bg-surface">
-              {MODES.map((m, i) => {
+            <p className="text-sm font-semibold text-fg mb-1">{tr.classEvents.kind}</p>
+            <div role="radiogroup" aria-label={tr.classEvents.kind} className="inline-flex flex-wrap rounded-md border border-line overflow-hidden bg-surface">
+              {MODES.map((key) => ({ key, label: tr.classEvents.modes[key] })).map((m, i) => {
                 const locked = editingId != null && (m.key === 'break') !== (mode === 'break');
                 return (
                   <button key={m.key} type="button" role="radio" aria-checked={mode === m.key} disabled={locked} onClick={() => changeMode(m.key)}
@@ -757,65 +753,65 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                 );
               })}
             </div>
-            <p className="mt-1 text-xs text-fg-subtle">臨時授業は LMS にない授業、休みは期間でいつもの授業をなくす日（長期休み・休校日）です。</p>
+            <p className="mt-1 text-xs text-fg-subtle">{tr.classEvents.kindHint}</p>
           </div>
 
           {breakDraft ? (
             <>
               <div className="flex flex-wrap gap-4">
                 <div className="flex-1 min-w-48">
-                  <label htmlFor="sb-name" className="block text-sm font-semibold text-fg mb-1">名前</label>
-                  <input id="sb-name" value={breakDraft.name} maxLength={50} onChange={(e) => setBreakDraft({ ...breakDraft, name: e.target.value })} placeholder="例: 冬休み" className={`${inputClass} w-full`} />
+                  <label htmlFor="sb-name" className="block text-sm font-semibold text-fg mb-1">{tr.classEvents.name}</label>
+                  <input id="sb-name" value={breakDraft.name} maxLength={50} onChange={(e) => setBreakDraft({ ...breakDraft, name: e.target.value })} placeholder={tr.classEvents.breakNamePlaceholder} className={`${inputClass} w-full`} />
                 </div>
                 <div className="flex-1 min-w-48">
-                  <label htmlFor="sb-name-en" className="block text-sm font-semibold text-fg mb-1">名前（英語・任意）</label>
-                  <input id="sb-name-en" lang="en" value={breakDraft.nameEn} maxLength={50} onChange={(e) => setBreakDraft({ ...breakDraft, nameEn: e.target.value })} placeholder="例: Winter break" className={`${inputClass} w-full`} />
+                  <label htmlFor="sb-name-en" className="block text-sm font-semibold text-fg mb-1">{tr.classEvents.nameEn}</label>
+                  <input id="sb-name-en" lang="en" value={breakDraft.nameEn} maxLength={50} onChange={(e) => setBreakDraft({ ...breakDraft, nameEn: e.target.value })} placeholder={tr.admin.eg('Winter break')} className={`${inputClass} w-full`} />
                 </div>
                 <div>
-                  <label htmlFor="sb-target" className="block text-sm font-semibold text-fg mb-1">対象</label>
+                  <label htmlFor="sb-target" className="block text-sm font-semibold text-fg mb-1">{tr.admin.target}</label>
                   <select id="sb-target" value={breakDraft.courseCode} onChange={(e) => setBreakDraft({ ...breakDraft, courseCode: e.target.value })} className={inputClass}>
-                    <option value="">全コース共通</option>
-                    {courseOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+                    <option value="">{tr.admin.allCourses}</option>
+                    {courseOptions.map((o) => <option key={o.code} value={o.code}>{courseLabel(o.code, lang)}</option>)}
                   </select>
                 </div>
               </div>
               <fieldset>
-                <legend className="text-sm font-semibold text-fg mb-1">期間（1 日だけなら同じ日）</legend>
+                <legend className="text-sm font-semibold text-fg mb-1">{tr.classEvents.rangeLegend}</legend>
                 <div className="flex flex-wrap items-center gap-2">
-                  <input type="date" aria-label="最初の日" value={breakDraft.start}
+                  <input type="date" aria-label={tr.classEvents.firstDay} value={breakDraft.start}
                     // 最初の日を最後の日より後にしたら、最後の日もそろえる
                     onChange={(e) => setBreakDraft({ ...breakDraft, start: e.target.value, end: breakDraft.end && breakDraft.end < e.target.value ? e.target.value : breakDraft.end })}
                     className={`${inputClass} tabular-nums`} />
-                  <span className="text-fg-muted">〜</span>
-                  <input type="date" aria-label="最後の日" value={breakDraft.end} min={breakDraft.start || undefined} onChange={(e) => setBreakDraft({ ...breakDraft, end: e.target.value })} className={`${inputClass} tabular-nums`} />
+                  <span className="text-fg-muted">{tr.admin.to}</span>
+                  <input type="date" aria-label={tr.classEvents.lastDay} value={breakDraft.end} min={breakDraft.start || undefined} onChange={(e) => setBreakDraft({ ...breakDraft, end: e.target.value })} className={`${inputClass} tabular-nums`} />
                 </div>
                 {breakDraft.start && breakDraft.end && breakDraft.start <= breakDraft.end && (
                   <p className="mt-1 text-xs text-fg-muted tabular-nums">{breakPeriodText({ start_date: breakDraft.start, end_date: breakDraft.end })}</p>
                 )}
-                <p className="mt-1 text-xs text-fg-subtle">その期間は、時間割・授業前の通知・カレンダー連携にいつもの授業を出しません。補講や臨時授業は出ます。</p>
+                <p className="mt-1 text-xs text-fg-subtle">{tr.classEvents.breakHint}</p>
               </fieldset>
               <div>
-                <label htmlFor="sb-note" className="block text-sm font-semibold text-fg mb-1">メモ（任意）</label>
-                <input id="sb-note" value={breakDraft.note} maxLength={200} onChange={(e) => setBreakDraft({ ...breakDraft, note: e.target.value })} placeholder="例: 1/7（木）から授業再開" className={`${inputClass} w-full`} />
+                <label htmlFor="sb-note" className="block text-sm font-semibold text-fg mb-1">{tr.classEvents.noteOpt}</label>
+                <input id="sb-note" value={breakDraft.note} maxLength={200} onChange={(e) => setBreakDraft({ ...breakDraft, note: e.target.value })} placeholder={tr.classEvents.breakNotePlaceholder} className={`${inputClass} w-full`} />
               </div>
               <div>
-                <label htmlFor="sb-note-en" className="block text-sm font-semibold text-fg mb-1">メモ（英語・任意）</label>
-                <input id="sb-note-en" lang="en" value={breakDraft.noteEn} maxLength={200} onChange={(e) => setBreakDraft({ ...breakDraft, noteEn: e.target.value })} placeholder="例: Classes resume on Thu, Jan 7" className={`${inputClass} w-full`} />
-                <p className="mt-1 text-xs text-fg-subtle">英語の画面で出ます。入れなければ、英語の画面にも日本語が出ます。</p>
+                <label htmlFor="sb-note-en" className="block text-sm font-semibold text-fg mb-1">{tr.classEvents.noteEn}</label>
+                <input id="sb-note-en" lang="en" value={breakDraft.noteEn} maxLength={200} onChange={(e) => setBreakDraft({ ...breakDraft, noteEn: e.target.value })} placeholder={tr.admin.eg('Classes resume on Thu, Jan 7')} className={`${inputClass} w-full`} />
+                <p className="mt-1 text-xs text-fg-subtle">{tr.classEvents.enHint}</p>
               </div>
               {breakProblem && <p role="alert" className="text-xs text-down font-semibold">{breakProblem}</p>}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setBreakDraft(null)} className="h-9 px-4 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-sm font-bold">やめる</span></button>
-                <button type="button" onClick={saveBreak} disabled={!!breakProblem || saving} className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent disabled:opacity-50"><span className="text-sm font-bold">{saving ? '保存中...' : breakDraft.id != null ? '保存' : '登録'}</span></button>
+                <button type="button" onClick={() => setBreakDraft(null)} className="h-9 px-4 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-sm font-bold">{tr.admin.cancel}</span></button>
+                <button type="button" onClick={saveBreak} disabled={!!breakProblem || saving} className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent disabled:opacity-50"><span className="text-sm font-bold">{saving ? tr.admin.saving : breakDraft.id != null ? tr.admin.save : tr.admin.register}</span></button>
               </div>
             </>
           ) : draft && (<>
           {/* 1. 授業（選ぶと、いつもの授業の内容が下の欄に入る）。臨時授業にはない */}
           {!isTemp && (
           <div>
-            <label htmlFor="ex-course" className="block text-sm font-semibold text-fg mb-1">授業</label>
+            <label htmlFor="ex-course" className="block text-sm font-semibold text-fg mb-1">{tr.classEvents.klass}</label>
             <select id="ex-course" value={draft.courseId} onChange={(e) => changeDraft({ courseId: e.target.value }, true)} className={`${inputClass} w-full max-w-md`}>
-              <option value="">選んでください</option>
+              <option value="">{tr.classEvents.choose}</option>
               {/* 授業ではない名目上のコースは選べない */}
               {courses
                 .filter((c) => !courseDefaults.some((d) => d.course_id === c.course_id && d.course_code === null && d.not_a_class))
@@ -827,11 +823,11 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
           {/* 臨時授業: 授業名（LMS にないので名前を入れる） */}
           {isTemp && (
             <div>
-              <label htmlFor="ex-name" className="block text-sm font-semibold text-fg mb-1">授業名</label>
-              <input id="ex-name" value={draft.name} maxLength={100} onChange={(e) => changeDraft({ name: e.target.value })} placeholder="例: 臨時ゼミ" className={`${inputClass} w-full max-w-md`} />
-              <label htmlFor="ex-name-en" className="block mt-3 text-sm font-semibold text-fg mb-1">授業名（英語・任意）</label>
-              <input id="ex-name-en" lang="en" value={draft.nameEn} maxLength={100} onChange={(e) => changeDraft({ nameEn: e.target.value })} placeholder="例: Special seminar" className={`${inputClass} w-full max-w-md`} />
-              <p className="mt-1 text-xs text-fg-subtle">対象の学生の時間割・授業前の通知・カレンダー連携に「臨時」として出ます。</p>
+              <label htmlFor="ex-name" className="block text-sm font-semibold text-fg mb-1">{tr.classEvents.className}</label>
+              <input id="ex-name" value={draft.name} maxLength={100} onChange={(e) => changeDraft({ name: e.target.value })} placeholder={tr.classEvents.classNamePlaceholder} className={`${inputClass} w-full max-w-md`} />
+              <label htmlFor="ex-name-en" className="block mt-3 text-sm font-semibold text-fg mb-1">{tr.classEvents.classNameEn}</label>
+              <input id="ex-name-en" lang="en" value={draft.nameEn} maxLength={100} onChange={(e) => changeDraft({ nameEn: e.target.value })} placeholder={tr.admin.eg('Special seminar')} className={`${inputClass} w-full max-w-md`} />
+              <p className="mt-1 text-xs text-fg-subtle">{tr.classEvents.tempHint}</p>
             </div>
           )}
 
@@ -841,12 +837,12 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
               {!isTemp && (
               <div className="rounded-md border border-line bg-surface px-3 py-2 text-sm">
                 <p className="font-semibold text-fg">
-                  既定値：
-                  {usual?.wday ? `${WEEKDAY_LABELS[usual.wday]}曜 ` : '曜日未設定 '}
-                  {usual?.periods.length ? `${usual.periods.join('・')}限` : '時限未設定'}
+                  {tr.classEvents.usualLabel}
+                  {usual?.wday ? `${tr.admin.weekday(weekdayShort(lang, WEEKDAY_INDEX[usual.wday]))} ` : `${tr.classEvents.noDay} `}
+                  {usual?.periods.length ? periodsText(usual.periods) : tr.classEvents.noPeriod}
                   {/* 教室が時限ごとに違うときは、下の時限ごとの行に出す */}
                   {usual && new Set(usual.periods.map((p) => usualRoomOf(usual, p))).size <= 1 && (
-                    <span className="ml-2 font-normal text-fg-muted">教室 {usual.classroom || usualRoomOf(usual, usual.periods[0]) || '未設定'}</span>
+                    <span className="ml-2 font-normal text-fg-muted">{tr.classEvents.room(usual.classroom || usualRoomOf(usual, usual.periods[0]) || tr.classEvents.notSet)}</span>
                   )}
                 </p>
                 {!!usual?.periods.length && (
@@ -857,8 +853,8 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                       const shifted = base && t && (t.start !== hhmm(base.start) || t.end !== hhmm(base.end));
                       return (
                         <span key={p} className="whitespace-nowrap">
-                          {p}限 <span className={shifted ? 'text-warn font-semibold' : ''}>{t?.start}〜{t?.end}</span>
-                          {new Set(usual.periods.map((x) => usualRoomOf(usual, x))).size > 1 && <span className="ml-1">{usualRoomOf(usual, p) || '教室未設定'}</span>}
+                          {tr.admin.periodN(p)} <span className={shifted ? 'text-warn font-semibold' : ''}>{tr.admin.range(t?.start ?? '', t?.end ?? '')}</span>
+                          {new Set(usual.periods.map((x) => usualRoomOf(usual, x))).size > 1 && <span className="ml-1">{usualRoomOf(usual, p) || tr.classEvents.noRoom}</span>}
                         </span>
                       );
                     })}
@@ -871,47 +867,47 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
               {/* 2. 日付・対象（種類は選ばない。入れた内容から決まる） */}
               <div className="flex flex-wrap gap-4">
                 <div>
-                  <label htmlFor="ex-date" className="block text-sm font-semibold text-fg mb-1">日付</label>
+                  <label htmlFor="ex-date" className="block text-sm font-semibold text-fg mb-1">{tr.classEvents.date}</label>
                   <input id="ex-date" type="date" value={draft.date} onChange={(e) => changeDraft({ date: e.target.value })} className={`${inputClass} tabular-nums`} />
                   {draft.date && <p className="mt-1 text-xs text-fg-muted">{dateLabel(draft.date)}</p>}
                 </div>
                 <div>
-                  <label htmlFor="ex-target" className="block text-sm font-semibold text-fg mb-1">対象</label>
+                  <label htmlFor="ex-target" className="block text-sm font-semibold text-fg mb-1">{tr.admin.target}</label>
                   <select id="ex-target" value={draft.courseCode} onChange={(e) => changeDraft({ courseCode: e.target.value })} className={inputClass}>
-                    <option value="">全コース共通</option>
-                    {courseOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+                    <option value="">{tr.admin.allCourses}</option>
+                    {courseOptions.map((o) => <option key={o.code} value={o.code}>{courseLabel(o.code, lang)}</option>)}
                   </select>
                 </div>
               </div>
               {draftBreak ? (
-                <p className="text-xs text-warn font-semibold">この日は休み（{draftBreak.name}）です（いつもの授業はない日です）。選んだ時限が補講になります。</p>
+                <p className="text-xs text-warn font-semibold">{tr.classEvents.breakDay(draftBreak.name)}</p>
               ) : offDay && usual?.wday && (
-                <p className="text-xs text-warn font-semibold">この日は{WEEKDAY_LABELS[usual.wday]}曜ではありません（既定値では授業がない日です）。選んだ時限が補講・振替になります。</p>
+                <p className="text-xs text-warn font-semibold">{tr.classEvents.offDay(tr.admin.weekday(weekdayShort(lang, WEEKDAY_INDEX[usual.wday])))}</p>
               )}
 
               {/* 3. その日の授業の時限（コースの既定値と同じボタン）。いつもの曜日なら、いつもの時限が選ばれた状態から */}
               <fieldset>
-                <legend className="text-sm font-semibold text-fg mb-1">{isTemp ? '時限' : 'この日の授業の時限'}</legend>
+                <legend className="text-sm font-semibold text-fg mb-1">{isTemp ? tr.admin.period : tr.classEvents.periodsOfDay}</legend>
                 <div className="flex flex-wrap gap-1.5">
                   {[1, 2, 3, 4, 5, 6].map((p) => {
                     const on = draft.periods.includes(p);
                     const isUsual = !!usual?.periods.includes(p);
                     return (
                       <button key={p} type="button" aria-pressed={on} onClick={() => togglePeriod(p)}
-                        title={isUsual ? '既定値の時限' : undefined}
+                        title={isUsual ? tr.classEvents.usualPeriod : undefined}
                         className={`w-10 h-9 rounded-md border text-sm font-bold transition-colors ${on ? 'bg-accent-soft border-accent text-accent' : 'bg-surface border-line text-fg-muted hover:text-fg'} ${isUsual && !on ? 'border-dashed border-accent/50' : ''}`}>
                         {p}
                       </button>
                     );
                   })}
                 </div>
-                {!isTemp && !offDay && <p className="mt-1 text-xs text-fg-subtle">既定値の時限が選ばれています。すべて外すと休講、一部を外すとその時限だけ休講、足すと補講になります。時限を動かすときは、元の時限を外して新しい時限を選んでください（例: 2 限 → 4 限）。</p>}
+                {!isTemp && !offDay && <p className="mt-1 text-xs text-fg-subtle">{tr.classEvents.periodsHint}</p>}
               </fieldset>
 
               {/* 4. 時刻（時限ごと。いつもの時刻が入っている）と教室。変えたところだけ登録する */}
               {selected.length > 0 && (
                 <fieldset>
-                  <legend className="text-sm font-semibold text-fg mb-1">時刻・教室</legend>
+                  <legend className="text-sm font-semibold text-fg mb-1">{tr.classEvents.timesRooms}</legend>
                   <div className="space-y-1.5">
                     {selected.map((p) => {
                       const t = draft.times[p] ?? usualTimeOf(usual, p, plain);
@@ -920,15 +916,15 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                         // 1 行目: 時限と時刻、2 行目: 教室（時限ごと）と既定値
                         <div key={p} className="space-y-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="w-9 flex-shrink-0 text-sm font-bold text-accent">{p}限</span>
-                            <input type="time" aria-label={`${p}限の開始`} value={t.start} onChange={(e) => setTime(p, 'start', e.target.value)} className={`w-[6.5rem] min-w-0 ${inputClass} tabular-nums ${timeChanged(p, 'start') ? '!border-warn !bg-warn-soft' : ''}`} />
-                            <span className="text-fg-muted">〜</span>
-                            <input type="time" aria-label={`${p}限の終了`} value={t.end} onChange={(e) => setTime(p, 'end', e.target.value)} className={`w-[6.5rem] min-w-0 ${inputClass} tabular-nums ${timeChanged(p, 'end') ? '!border-warn !bg-warn-soft' : ''}`} />
+                            <span className="w-9 flex-shrink-0 text-sm font-bold text-accent">{tr.admin.periodN(p)}</span>
+                            <input type="time" aria-label={tr.admin.startOf(p)} value={t.start} onChange={(e) => setTime(p, 'start', e.target.value)} className={`w-[6.5rem] min-w-0 ${inputClass} tabular-nums ${timeChanged(p, 'start') ? '!border-warn !bg-warn-soft' : ''}`} />
+                            <span className="text-fg-muted">{tr.admin.to}</span>
+                            <input type="time" aria-label={tr.admin.endOf(p)} value={t.end} onChange={(e) => setTime(p, 'end', e.target.value)} className={`w-[6.5rem] min-w-0 ${inputClass} tabular-nums ${timeChanged(p, 'end') ? '!border-warn !bg-warn-soft' : ''}`} />
                           </div>
                           <div className="flex items-center gap-1.5 pl-[2.625rem]">
-                            <span className="text-xs text-fg-muted">教室</span>
-                            <input aria-label={`${p}限の教室`} value={draft.rooms[p] ?? usualRoomOf(usual, p)} maxLength={50} onChange={(e) => setRoom(p, e.target.value)} placeholder="教室" className={`w-20 !h-8 ${inputClass} ${roomChanged(p) ? '!border-warn !bg-warn-soft' : ''}`} />
-                            <span className="ml-1 text-xs text-fg-subtle tabular-nums">{usual?.times[p] ? '既定' : '本来'} {u.start}〜{u.end}・{usualRoomOf(usual, p) || '教室未設定'}</span>
+                            <span className="text-xs text-fg-muted">{tr.admin.room}</span>
+                            <input aria-label={tr.admin.roomOf(p)} value={draft.rooms[p] ?? usualRoomOf(usual, p)} maxLength={50} onChange={(e) => setRoom(p, e.target.value)} placeholder={tr.admin.room} className={`w-20 !h-8 ${inputClass} ${roomChanged(p) ? '!border-warn !bg-warn-soft' : ''}`} />
+                            <span className="ml-1 text-xs text-fg-subtle tabular-nums">{usual?.times[p] ? tr.classEvents.defaultTag : tr.classEvents.usualTag} {tr.admin.range(u.start, u.end)}{tr.admin.sep}{usualRoomOf(usual, p) || tr.classEvents.noRoom}</span>
                           </div>
                         </div>
                       );
@@ -936,29 +932,29 @@ export default function AdminClassExceptions({ onChanged }: { onChanged?: () => 
                   </div>
                 </fieldset>
               )}
-              {!isTemp && <p className="text-xs text-fg-subtle">既定値と違う欄は黄色になります。登録されるのは、既定値と違うところだけです。</p>}
+              {!isTemp && <p className="text-xs text-fg-subtle">{tr.classEvents.yellowHint}</p>}
 
               <div>
-                <label htmlFor="ex-note" className="block text-sm font-semibold text-fg mb-1">メモ（任意。時間割に出ます）</label>
-                <input id="ex-note" value={draft.note} maxLength={200} onChange={(e) => changeDraft({ note: e.target.value })} placeholder="例: 第5回の振替" className={`${inputClass} w-full`} />
+                <label htmlFor="ex-note" className="block text-sm font-semibold text-fg mb-1">{tr.classEvents.noteShown}</label>
+                <input id="ex-note" value={draft.note} maxLength={200} onChange={(e) => changeDraft({ note: e.target.value })} placeholder={tr.classEvents.notePlaceholder} className={`${inputClass} w-full`} />
               </div>
               <div>
-                <label htmlFor="ex-note-en" className="block text-sm font-semibold text-fg mb-1">メモ（英語・任意）</label>
-                <input id="ex-note-en" lang="en" value={draft.noteEn} maxLength={200} onChange={(e) => changeDraft({ noteEn: e.target.value })} placeholder="例: Make-up for class 5" className={`${inputClass} w-full`} />
-                <p className="mt-1 text-xs text-fg-subtle">英語の画面で出ます。入れなければ、英語の画面にも日本語が出ます。</p>
+                <label htmlFor="ex-note-en" className="block text-sm font-semibold text-fg mb-1">{tr.classEvents.noteEn}</label>
+                <input id="ex-note-en" lang="en" value={draft.noteEn} maxLength={200} onChange={(e) => changeDraft({ noteEn: e.target.value })} placeholder={tr.admin.eg('Make-up for class 5')} className={`${inputClass} w-full`} />
+                <p className="mt-1 text-xs text-fg-subtle">{tr.classEvents.enHint}</p>
               </div>
             </>
           )}
           {/* 入れた内容から決まった種類（間違いに気づけるように） */}
           {!problem && (plan || isTemp) && (
             <p className="text-sm text-fg">
-              この内容は<span className="font-bold">「{isTemp ? '臨時授業' : planLabel(plan!.kind, plan!.periods)}」</span>として登録されます
+              {tr.classEvents.willBePre}<span className="font-bold">{tr.classEvents.willBeLabel(isTemp ? tr.classEvents.tempKind : planLabel(plan!.kind, plan!.periods, tr, lang))}</span>{tr.classEvents.willBePost}
             </p>
           )}
           {problem && <p role="alert" className="text-xs text-down font-semibold">{problem}</p>}
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setDraft(null)} className="h-9 px-4 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-sm font-bold">やめる</span></button>
-            <button type="button" onClick={save} disabled={!!problem || saving} className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent disabled:opacity-50"><span className="text-sm font-bold">{saving ? '保存中...' : draft.id != null ? '保存' : '登録'}</span></button>
+            <button type="button" onClick={() => setDraft(null)} className="h-9 px-4 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-sm font-bold">{tr.admin.cancel}</span></button>
+            <button type="button" onClick={save} disabled={!!problem || saving} className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent disabled:opacity-50"><span className="text-sm font-bold">{saving ? tr.admin.saving : draft.id != null ? tr.admin.save : tr.admin.register}</span></button>
           </div>
           </>)}
         </div>
