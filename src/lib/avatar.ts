@@ -5,25 +5,29 @@
  *   - Supabase Storage の avatars/<user_id>/avatar.webp に置き、URL を user_metadata.avatar_url に保存する
  */
 import { supabase } from './supabaseClient';
+import { dictOf } from '../i18n/dicts';
+import { langFromPath } from '../i18n/lang';
 
 const SIZE = 256;
 const BUCKET = 'avatars';
+/** 今の画面の言語の辞書（エラーの文に使う） */
+const t = () => dictOf(langFromPath(window.location.pathname));
 
 /** 中央を正方形に切り抜いて SIZE×SIZE に縮小した画像（webp。対応していなければ jpeg） */
 export async function toSquareAvatar(file: File): Promise<Blob> {
-  if (!file.type.startsWith('image/')) throw new Error('画像ファイルを選んでください');
+  if (!file.type.startsWith('image/')) throw new Error(t().avatar.notImage);
   const bitmap = await createImageBitmap(file);
   const side = Math.min(bitmap.width, bitmap.height);
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('画像を加工できませんでした');
+  if (!ctx) throw new Error(t().avatar.processFailed);
   ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, SIZE, SIZE);
   bitmap.close();
   const toBlob = (type: string) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85));
   const blob = (await toBlob('image/webp')) ?? (await toBlob('image/jpeg'));
-  if (!blob) throw new Error('画像を加工できませんでした');
+  if (!blob) throw new Error(t().avatar.processFailed);
   return blob;
 }
 

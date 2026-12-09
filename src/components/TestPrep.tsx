@@ -24,11 +24,6 @@ type QuestionType = 'free_response' | 'multiple_choice' | 'fill_blank';
 
 type QuestionSet = 'past_exam' | 'predicted';
 
-const QUESTION_SET_LABELS: Record<QuestionSet, string> = {
-  past_exam: '過去問題',
-  predicted: '予想問題',
-};
-
 const QUESTION_SET_BADGE_CLASSES: Record<QuestionSet, string> = {
   past_exam: 'bg-accent-soft text-accent border-accent/60',
   predicted: 'bg-warn-soft text-warn border-warn/60',
@@ -165,11 +160,11 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
     onSuccess: () => {
       resetForm();
       queryClient.invalidateQueries({ queryKey: ['quizQuestions'] });
-      toast.success('問題を保存しました。');
+      toast.success(tr.quizAdmin.saved);
     },
     onError: (error) => {
       console.error('Error saving quiz question:', error);
-      toast.error(`問題の保存に失敗しました: ${dbErrorText(error)}`);
+      toast.error(tr.quizAdmin.saveFailed(dbErrorText(error)));
     },
   });
 
@@ -181,11 +176,11 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['quizQuestions'] });
-      toast.success('問題を削除しました。');
+      toast.success(tr.quizAdmin.deleted);
     },
     onError: (error) => {
       console.error('Error deleting quiz question:', error);
-      toast.error('問題の削除に失敗しました。');
+      toast.error(tr.quizAdmin.deleteFailed);
     },
   });
 
@@ -225,7 +220,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
   };
 
   const handleDeleteQuestion = (id: number) => {
-    if (!window.confirm('本当にこの問題を削除しますか？')) return;
+    if (!window.confirm(tr.quizAdmin.confirmDelete)) return;
     deleteMutation.mutate(id);
   };
 
@@ -238,12 +233,12 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
     if (!formSubjectId || !formQuestion) return;
 
     if (formType === 'multiple_choice' && (formChoices.some(c => !c.trim()) || correctChoiceIndex === null)) {
-      toast.error('選択肢を4つとも入力し、正解を選んでください。');
+      toast.error(tr.quizAdmin.needChoices);
       return;
     }
     if (formType !== 'multiple_choice' && !formAnswer) return;
     if (formType === 'fill_blank' && !/[_＿]{3,}/.test(formQuestion)) {
-      toast.error('穴埋めの問題文には、答えの部分に「＿＿＿」を入れてください。');
+      toast.error(tr.quizAdmin.needBlank);
       return;
     }
 
@@ -261,7 +256,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
         imageUrls = [...imageUrls, ...uploaded];
       } catch (err) {
         console.error('Error uploading image:', err);
-        toast.error('画像のアップロードに失敗しました。');
+        toast.error(tr.quizAdmin.uploadFailed);
         setIsUploadingImage(false);
         return;
       }
@@ -379,8 +374,8 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
             type="button"
             onClick={() => { setIsAdminMode(prev => !prev); resetForm(); }}
             aria-pressed={isAdminMode}
-            aria-label={isAdminMode ? '管理者モードを終了' : '管理者モード'}
-            title={isAdminMode ? '管理者モードを終了' : '管理者モード'}
+            aria-label={isAdminMode ? tr.quizAdmin.exitAdmin : tr.quizAdmin.adminMode}
+            title={isAdminMode ? tr.quizAdmin.exitAdmin : tr.quizAdmin.adminMode}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-bold transition-colors ${
               isAdminMode
                 ? 'bg-amber-400 border-amber-400 text-slate-900 hover:bg-amber-300'
@@ -389,7 +384,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
           >
             <FiTool size={13} />
             {/* Mantine の CSS が button の文字指定を上書きするため、文字は span 側で指定する */}
-            <span className="text-xs font-bold">{isAdminMode ? '終了' : '管理者モード'}</span>
+            <span className="text-xs font-bold">{isAdminMode ? tr.quizAdmin.exit : tr.quizAdmin.adminMode}</span>
           </button>
   );
 
@@ -399,7 +394,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
         title={tr.quiz.title}
         bare={isSubjectList}
         meta={isAdminMode
-          ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400 text-slate-900 text-xs font-bold"><FiTool size={12} />管理者モード</span>
+          ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400 text-slate-900 text-xs font-bold"><FiTool size={12} />{tr.quizAdmin.adminMode}</span>
           : isSubjectList ? <span>{tr.quiz.deckCountPre}<span className="font-bold text-fg">{decks.length + feDecks.length}</span></span> : undefined}
         actions={userRole === 'admin' && adminToggle}
       >
@@ -421,40 +416,40 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
               <div className={`bg-surface-2/50 p-5 rounded-xl transition-all duration-300 ring-accent border border-line ${editingId ? 'ring-2 shadow-lg' : ''}`}>
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="font-bold text-md text-fg flex items-center gap-2">
-                    {editingId ? <><FiEdit2 className="text-accent" /> 問題を編集</> : <><FiPlus className="text-fg-muted" /> 新しい問題を追加</>}
+                    {editingId ? <><FiEdit2 className="text-accent" /> {tr.quizAdmin.editTitle}</> : <><FiPlus className="text-fg-muted" /> {tr.quizAdmin.addTitle}</>}
                   </h3>
-                  {editingId && <Button size="xs" variant="subtle" color="gray" onClick={resetForm} leftSection={<FiX />}>キャンセル</Button>}
+                  {editingId && <Button size="xs" variant="subtle" color="gray" onClick={resetForm} leftSection={<FiX />}>{tr.quizAdmin.cancel}</Button>}
                 </div>
                 <form onSubmit={handleSubmitQuestion} className="space-y-3">
                   <Select
-                    label="科目"
-                    placeholder="科目を選択"
+                    label={tr.quizAdmin.subject}
+                    placeholder={tr.quizAdmin.pickSubject}
                     data={subject.map(s => ({ value: s.id.toString(), label: s.name }))}
                     value={formSubjectId}
                     onChange={setFormSubjectId}
                     searchable
-                    nothingFoundMessage="科目が見つかりません"
+                    nothingFoundMessage={tr.quizAdmin.noSubject}
                     required
                   />
                   <div>
-                    <label className="block text-sm font-medium text-fg-muted mb-1">問題セット</label>
+                    <label className="block text-sm font-medium text-fg-muted mb-1">{tr.quizAdmin.questionSet}</label>
                     <SegmentedControl
                       fullWidth
                       color="brand"
                       value={formQuestionSet}
                       onChange={(value) => setFormQuestionSet(value as QuestionSet)}
                       data={[
-                        { label: '過去問題', value: 'past_exam' },
-                        { label: '予想問題', value: 'predicted' },
+                        { label: setLabel('past_exam'), value: 'past_exam' },
+                        { label: setLabel('predicted'), value: 'predicted' },
                       ]}
                     />
                   </div>
-                  <Textarea label="問題文" placeholder="例）光合成が行われる細胞小器官は？" value={formQuestion} onChange={(e) => setFormQuestion(e.currentTarget.value)} autosize minRows={2} required />
+                  <Textarea label={tr.quizAdmin.question} placeholder={tr.quizAdmin.questionPlaceholder} value={formQuestion} onChange={(e) => setFormQuestion(e.currentTarget.value)} autosize minRows={2} required />
 
                   <div>
                     <FileInput
-                      label="画像（任意・複数選択可）"
-                      placeholder="画像を選択"
+                      label={tr.quizAdmin.images}
+                      placeholder={tr.quizAdmin.pickImages}
                       accept="image/*"
                       multiple
                       value={formImageFiles}
@@ -466,12 +461,12 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                       <div className="flex flex-wrap gap-2 mt-2">
                         {formImageUrls.map((url, i) => (
                           <div key={`existing-${i}`} className="relative inline-block">
-                            <img src={url} alt="プレビュー" className="max-h-32 rounded-lg border border-line object-contain" />
+                            <img src={url} alt={tr.quizAdmin.preview} className="max-h-32 rounded-lg border border-line object-contain" />
                             <button
                               type="button"
                               onClick={() => setFormImageUrls(prev => prev.filter((_, idx) => idx !== i))}
                               className="absolute -top-2 -right-2 bg-surface-2 border border-line rounded-full p-1 text-fg-muted hover:text-down hover:border-down transition-colors"
-                              aria-label="画像を削除"
+                              aria-label={tr.quizAdmin.removeImage}
                             >
                               <FiX size={14} />
                             </button>
@@ -479,12 +474,12 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                         ))}
                         {formImageFiles.map((file, i) => (
                           <div key={`new-${i}`} className="relative inline-block">
-                            <img src={URL.createObjectURL(file)} alt="プレビュー" className="max-h-32 rounded-lg border border-line object-contain" />
+                            <img src={URL.createObjectURL(file)} alt={tr.quizAdmin.preview} className="max-h-32 rounded-lg border border-line object-contain" />
                             <button
                               type="button"
                               onClick={() => setFormImageFiles(prev => prev.filter((_, idx) => idx !== i))}
                               className="absolute -top-2 -right-2 bg-surface-2 border border-line rounded-full p-1 text-fg-muted hover:text-down hover:border-down transition-colors"
-                              aria-label="画像を削除"
+                              aria-label={tr.quizAdmin.removeImage}
                             >
                               <FiX size={14} />
                             </button>
@@ -495,16 +490,16 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-fg-muted mb-1">出題形式</label>
+                    <label className="block text-sm font-medium text-fg-muted mb-1">{tr.quizAdmin.format}</label>
                     <SegmentedControl
                       fullWidth
                       color="brand"
                       value={formType}
                       onChange={(value) => setFormType(value as QuestionType)}
                       data={[
-                        { label: '4択', value: 'multiple_choice' },
-                        { label: '穴埋め', value: 'fill_blank' },
-                        { label: '自由記述', value: 'free_response' },
+                        { label: tr.quizAdmin.types.multiple_choice, value: 'multiple_choice' },
+                        { label: tr.quizAdmin.types.fill_blank, value: 'fill_blank' },
+                        { label: tr.quizAdmin.types.free_response, value: 'free_response' },
                       ]}
                     />
                   </div>
@@ -512,18 +507,18 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                   {formType === 'fill_blank' ? (
                     // 穴埋め: 問題文の答えの部分に「＿＿＿」を入れる。解く人が入力した答えを自動で採点する
                     <TextInput
-                      label="答え（空欄に入る語句）"
-                      description="問題文の答えの部分には「＿＿＿」を入れてください。別の書き方も正解にするなら「／」で区切ります（例: 葉緑体／クロロプラスト）"
-                      placeholder="例）葉緑体"
+                      label={tr.quizAdmin.blankAnswer}
+                      description={tr.quizAdmin.blankHint}
+                      placeholder={tr.quizAdmin.answerPlaceholder}
                       value={formAnswer}
                       onChange={(e) => setFormAnswer(e.currentTarget.value)}
                       required
                     />
                   ) : formType === 'free_response' ? (
-                    <Textarea label="解答" placeholder="例）葉緑体" value={formAnswer} onChange={(e) => setFormAnswer(e.currentTarget.value)} autosize minRows={2} required />
+                    <Textarea label={tr.quizAdmin.answer} placeholder={tr.quizAdmin.answerPlaceholder} value={formAnswer} onChange={(e) => setFormAnswer(e.currentTarget.value)} autosize minRows={2} required />
                   ) : (
                     <Radio.Group
-                      label="選択肢（正解を選択）"
+                      label={tr.quizAdmin.choices}
                       color="brand"
                       value={correctChoiceIndex !== null ? correctChoiceIndex.toString() : ''}
                       onChange={(value) => setCorrectChoiceIndex(parseInt(value, 10))}
@@ -534,7 +529,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                             <Radio value={i.toString()} />
                             <TextInput
                               className="flex-1"
-                              placeholder={`選択肢${i + 1}`}
+                              placeholder={tr.quizAdmin.choiceN(i + 1)}
                               value={choice}
                               onChange={(e) => handleChoiceTextChange(i, e.currentTarget.value)}
                               required
@@ -546,8 +541,8 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                   )}
 
                   <Textarea
-                    label="解説（任意）"
-                    placeholder="例）光合成はチラコイド膜で行われ、葉緑体がその場となる。"
+                    label={tr.quizAdmin.explanationOpt}
+                    placeholder={tr.quizAdmin.explanationPlaceholder}
                     value={formExplanation}
                     onChange={(e) => setFormExplanation(e.currentTarget.value)}
                     autosize
@@ -556,7 +551,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
 
                   <Group grow className="mt-2 max-w-md mx-auto">
                     <Button type="submit" color="brand" loading={isUploadingImage || upsertMutation.isPending} leftSection={editingId ? <FiEdit2 size={16} /> : <FiPlus size={16} />}>
-                      {editingId ? '更新を保存する' : '問題を追加'}
+                      {editingId ? tr.quizAdmin.update : tr.quizAdmin.add}
                     </Button>
                   </Group>
                 </form>
@@ -571,9 +566,9 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                       <h4 className="text-sm font-bold text-accent mb-2">
                         {deck.subjectName}
                         <span className={`ml-2 text-[10px] px-1.5 py-0.5 rounded border align-middle ${QUESTION_SET_BADGE_CLASSES[deck.questionSet]}`}>
-                          {QUESTION_SET_LABELS[deck.questionSet]}
+                          {setLabel(deck.questionSet)}
                         </span>
-                        <span className="ml-2 text-fg-muted font-normal">（{qs.length}問）</span>
+                        <span className="ml-2 text-fg-muted font-normal">{tr.quizAdmin.count(qs.length)}</span>
                       </h4>
                       <div className="flex flex-col gap-2">
                         {qs.map(q => (
@@ -581,19 +576,19 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 mb-0.5">
                                 <span className={`text-[10px] px-1.5 py-0.5 rounded border flex-shrink-0 ${q.question_type === 'multiple_choice' ? 'bg-link/10 text-link border-link/30' : q.question_type === 'fill_blank' ? 'bg-warn-soft text-warn border-warn/30' : 'bg-accent-soft text-accent border-accent/30'}`}>
-                                  {q.question_type === 'multiple_choice' ? '4択' : q.question_type === 'fill_blank' ? '穴埋め' : '自由記述'}
+                                  {tr.quizAdmin.types[q.question_type]}
                                 </span>
                                 {q.image_urls && q.image_urls.length > 0 && (
                                   <span className="flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded border flex-shrink-0 bg-surface-3 text-fg-muted border-line">
-                                    <FiImage size={10} /> 画像{q.image_urls.length > 1 ? ` x${q.image_urls.length}` : ''}
+                                    <FiImage size={10} /> {tr.quizAdmin.image}{q.image_urls.length > 1 ? ` x${q.image_urls.length}` : ''}
                                   </span>
                                 )}
                               </div>
                               <p className="text-sm text-fg truncate">{q.question}</p>
                               {q.question_type === 'multiple_choice' && q.choices ? (
-                                <p className="text-xs text-fg-subtle truncate">選択肢: {q.choices.join(' / ')}（正解: {q.answer}）</p>
+                                <p className="text-xs text-fg-subtle truncate">{tr.quizAdmin.choicesLine(q.choices.join(' / '), q.answer)}</p>
                               ) : (
-                                <p className="text-xs text-fg-subtle truncate">答え: {q.answer}</p>
+                                <p className="text-xs text-fg-subtle truncate">{tr.quizAdmin.answerLine(q.answer)}</p>
                               )}
                             </div>
                             <div className="flex items-center gap-1 flex-shrink-0">
@@ -609,7 +604,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
                 {quizQuestions.length === 0 && (
                   <div className="text-center py-10 px-4 bg-surface-2 rounded-lg border border-line">
                     <FiInbox size={32} className="mx-auto text-fg-subtle mb-3" />
-                    <p className="text-fg-muted text-sm">まだ問題が登録されていません</p>
+                    <p className="text-fg-muted text-sm">{tr.quizAdmin.empty}</p>
                   </div>
                 )}
               </div>

@@ -19,7 +19,6 @@ export const PERIODS: PeriodTime[] = [
 
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
 export type Weekday = (typeof WEEKDAYS)[number];
-export const WEEKDAY_LABELS: Record<Weekday, string> = { Mon: '月', Tue: '火', Wed: '水', Thu: '木', Fri: '金' };
 
 const realNowInJst = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }));
 

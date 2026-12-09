@@ -204,7 +204,7 @@ function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subje
         {holiday ? (
           <>
             <p className="text-fg font-bold">{holiday.name}</p>
-            <p className="mt-1 text-fg-muted text-sm tabular-nums">{breakPeriodLabel(holiday, lang)}{holiday.note ? `・${holiday.note}` : ''}</p>
+            <p className="mt-1 text-fg-muted text-sm tabular-nums">{breakPeriodLabel(holiday, lang)}{holiday.note ? `${tr.common.sep}${holiday.note}` : ''}</p>
           </>
         ) : (
           <p className="text-fg-muted text-sm">{weekdayOf(now) ? tr.timetable.noClassToday : tr.timetable.noClassTodayWeekend}</p>

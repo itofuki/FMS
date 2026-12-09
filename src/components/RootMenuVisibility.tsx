@@ -11,12 +11,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { MdDragIndicator } from 'react-icons/md';
 import { supabase } from '../lib/supabaseClient';
-import { MENU_VISIBILITY_KEY, TOGGLEABLE_MENUS, useMenuVisibility } from '../hooks/useMenuVisibility';
-
-const LABELS: Record<string, string> = Object.fromEntries(TOGGLEABLE_MENUS.map(m => [m.id, m.label]));
+import { MENU_VISIBILITY_KEY, useMenuVisibility } from '../hooks/useMenuVisibility';
+import { useT } from '../i18n';
 
 export default function RootMenuVisibility() {
   const queryClient = useQueryClient();
+  const tr = useT();
+  // メニューの名前（マイページと同じ辞書）
+  const LABELS = tr.menu as Record<string, string>;
   const { isVisible, orderedMenus } = useMenuVisibility();
   const [busy, setBusy] = useState<string | null>(null);
   // ドラッグ中（または保存中）の並び。null のときは保存済みの並びを出す
@@ -35,7 +37,7 @@ export default function RootMenuVisibility() {
     const { error } = await supabase.rpc('root_set_menu_visibility', { p_menu_id: id, p_visible: visible });
     setBusy(null);
     if (error) {
-      toast.error(`${LABELS[id]}の表示を変えられませんでした: ${error.message}`);
+      toast.error(tr.rootMenus.toggleFailed(LABELS[id], error.message));
       return;
     }
     await queryClient.invalidateQueries({ queryKey: MENU_VISIBILITY_KEY });
@@ -47,7 +49,7 @@ export default function RootMenuVisibility() {
     setDraft(next);
     setBusy('order');
     const { error } = await supabase.rpc('root_set_menu_order', { p_menu_ids: next });
-    if (error) toast.error(`並び順を保存できませんでした: ${error.message}`);
+    if (error) toast.error(tr.rootMenus.orderFailed(error.message));
     await queryClient.invalidateQueries({ queryKey: MENU_VISIBILITY_KEY });
     setBusy(null);
     setDraft(null);
@@ -152,7 +154,7 @@ export default function RootMenuVisibility() {
               <button
                 type="button"
                 data-grip={id}
-                aria-label={`${LABELS[id]}の並び順（ドラッグか ↑↓ キーで動かす。今は ${index + 1} 番目）`}
+                aria-label={tr.rootMenus.orderLabel(LABELS[id], index + 1)}
                 onPointerDown={(e) => onGripPointerDown(e, id)}
                 onKeyDown={(e) => onGripKeyDown(e, index)}
                 className={`w-8 h-10 flex-shrink-0 rounded-md flex items-center justify-center text-fg-subtle hover:text-fg hover:bg-surface-3 touch-none ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
@@ -161,14 +163,14 @@ export default function RootMenuVisibility() {
               </button>
               <span className="flex-1 min-w-0 select-none">
                 <span className="block text-[15px] font-semibold text-fg">{LABELS[id]}</span>
-                <span className={`block text-xs ${on ? 'text-up' : 'text-fg-subtle'}`}>{on ? '全員に表示中' : '非表示（データは残っています）'}</span>
+                <span className={`block text-xs ${on ? 'text-up' : 'text-fg-subtle'}`}>{on ? tr.rootMenus.shown : tr.rootMenus.hidden}</span>
               </span>
               {/* 表示・非表示のスイッチ */}
               <button
                 type="button"
                 role="switch"
                 aria-checked={on}
-                aria-label={`${LABELS[id]}を表示する`}
+                aria-label={tr.rootMenus.show(LABELS[id])}
                 disabled={busy === id}
                 onClick={() => toggle(id, !on)}
                 className={`relative flex-shrink-0 w-12 h-7 rounded-full transition-colors disabled:opacity-50 ${on ? 'bg-accent-solid' : 'bg-surface-3 border border-line-strong'}`}
@@ -180,7 +182,7 @@ export default function RootMenuVisibility() {
         })}
       </ul>
       <p className="mt-2 text-xs text-fg-subtle">
-        左のつまみをドラッグすると並び順が変わります（離した時点で全員に反映）。「設定」はいつもいちばん下に出ます。
+        {tr.rootMenus.hint}
       </p>
     </div>
   );

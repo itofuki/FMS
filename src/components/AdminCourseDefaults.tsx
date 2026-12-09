@@ -9,8 +9,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { FiEdit2, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { supabase } from '../lib/supabaseClient';
-import { WEEKDAYS, WEEKDAY_LABELS, formatHm, periodTime, type Weekday } from '../lib/schedule';
-import { fetchCourseOptions } from '../lib/courses';
+import { WEEKDAYS, formatHm, periodTime, type Weekday } from '../lib/schedule';
+import { courseLabel, fetchCourseOptions } from '../lib/courses';
+import { useLang, useT, weekdayShort, type Dict, type Lang } from '../i18n';
 
 type LmsCourse = { course_id: number; name: string; fullname: string; wday: Weekday | null; periods: number[] | null; users: number };
 /** 時限ごとの時刻（'HH:MM'。空なら時限の本来の時刻）。ずれている時限だけ入れる */
@@ -43,25 +44,31 @@ function timesOf(d: Default, periods: number[]): PeriodTimes {
 }
 
 /** 一覧に出す時刻の要約（例: 「1限 9:00〜10:30・2限 10:40〜」） */
-function timesText(times: PeriodTimes | null | undefined): string {
+function timesText(times: PeriodTimes | null | undefined, tr: Dict): string {
   const entries = Object.entries(times ?? {})
     .filter(([, t]) => t?.start || t?.end)
     .sort(([a], [b]) => Number(a) - Number(b));
-  return entries.map(([p, t]) => `${p}限 ${t.start ?? ''}〜${t.end ?? ''}`).join('・');
+  return entries.map(([p, t]) => `${tr.admin.periodN(p)} ${tr.admin.range(t.start ?? '', t.end ?? '')}`).join(tr.admin.sep);
 }
 
 /** 一覧に出す、時限ごとの教室の要約（例: 「1限 353・2限 361」） */
-function roomsText(times: PeriodTimes | null | undefined): string {
+function roomsText(times: PeriodTimes | null | undefined, tr: Dict): string {
   return Object.entries(times ?? {})
     .filter(([, t]) => t?.room)
     .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([p, t]) => `${p}限 ${t.room}`).join('・');
+    .map(([p, t]) => `${tr.admin.periodN(p)} ${t.room}`).join(tr.admin.sep);
 }
 
-const slotText = (wday: Weekday | null, periods: number[] | null) =>
-  wday && periods?.length ? `${WEEKDAY_LABELS[wday]}曜 ${periods.join('・')}限` : wday ? `${WEEKDAY_LABELS[wday]}曜` : periods?.length ? `${periods.join('・')}限` : '';
+/** 曜日と時限（例: 月曜 1・2限 / Mon P1,2） */
+const slotText = (wday: Weekday | null, periods: number[] | null, tr: Dict, lang: Lang) => {
+  const wd = wday ? tr.admin.weekday(weekdayShort(lang, WEEKDAYS.indexOf(wday) + 1)) : '';
+  const ps = periods?.length ? tr.admin.periods(periods.join(lang === 'en' ? ',' : '・')) : '';
+  return [wd, ps].filter(Boolean).join(' ');
+};
 
 export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => void }) {
+  const tr = useT();
+  const lang = useLang();
   const [courses, setCourses] = useState<LmsCourse[] | null>(null);
   const [defaults, setDefaults] = useState<Default[]>([]);
   const [courseOptions, setCourseOptions] = useState<{ code: string; name: string }[]>([]);
@@ -74,15 +81,15 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
       supabase.from('lms_course_defaults').select('id, course_id, course_code, wday, periods, classroom, teacher, period_times, start_time, end_time, not_a_class').order('course_code', { nullsFirst: true }),
       fetchCourseOptions(),
     ]);
-    if (c.error) toast.error(`コースの一覧を読めませんでした: ${c.error.message}`);
+    if (c.error) toast.error(tr.courseDefaults.listFailed(c.error.message));
     setCourses((c.data ?? []) as LmsCourse[]);
     setDefaults((d.data ?? []) as Default[]);
     setCourseOptions(o);
-  }, []);
+  }, [tr]);
 
   useEffect(() => { load(); }, [load]);
 
-  const courseName = (code: string | null) => (code ? courseOptions.find((o) => o.code === code)?.name ?? code : '全コース共通');
+  const courseName = (code: string | null) => courseLabel(code, lang);
 
   const save = async (courseId: number, draft: Draft) => {
     const row = {
@@ -118,7 +125,7 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
       ? await supabase.from('lms_course_defaults').update(row).eq('id', existing)
       : await supabase.from('lms_course_defaults').insert(row);
     if (error) {
-      toast.error(`保存できませんでした: ${error.message}`);
+      toast.error(tr.admin.saveFailed(error.message));
       return;
     }
     setEditing(null);
@@ -127,10 +134,10 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
   };
 
   const remove = async (id: number) => {
-    if (!window.confirm('この既定値を削除しますか？')) return;
+    if (!window.confirm(tr.courseDefaults.confirmDelete)) return;
     const { error } = await supabase.from('lms_course_defaults').delete().eq('id', id);
     if (error) {
-      toast.error(`削除できませんでした: ${error.message}`);
+      toast.error(tr.admin.deleteFailed(error.message));
       return;
     }
     await load();
@@ -142,7 +149,7 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
     [courses, query],
   );
 
-  if (courses === null) return <p className="text-sm text-fg-muted">読み込み中...</p>;
+  if (courses === null) return <p className="text-sm text-fg-muted">{tr.admin.loading}</p>;
 
   return (
     <div className="space-y-3">
@@ -150,16 +157,16 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="コース名で絞り込む"
+        placeholder={tr.courseDefaults.filter}
         className="w-full h-10 bg-surface border border-line-strong rounded-md px-3 text-sm text-fg"
       />
       {filtered.length === 0 ? (
-        <p className="text-sm text-fg-muted">対象のコースがありません（ユーザーが LMS から取り込んだコースが出ます）。</p>
+        <p className="text-sm text-fg-muted">{tr.courseDefaults.none}</p>
       ) : (
         <ul className="divide-y divide-line border border-line rounded-lg">
           {filtered.map((c) => {
             const rows = defaults.filter((d) => d.course_id === c.course_id);
-            const parsed = slotText(c.wday, c.periods);
+            const parsed = slotText(c.wday, c.periods, tr, lang);
             return (
               <li key={c.course_id} className="px-4 py-3">
                 <div className="flex items-start justify-between gap-3">
@@ -168,9 +175,9 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
                     <p className="mt-0.5 text-xs text-fg-subtle break-all">{c.fullname}</p>
                     <p className="mt-0.5 text-sm text-fg-muted">
                       {rows.some((d) => d.not_a_class && d.course_code === null)
-                        ? <span className="font-semibold text-fg-subtle">授業ではない（時間割に出さない）</span>
-                        : parsed ? `コース名から: ${parsed}` : <span className="text-warn font-semibold">コース名から曜日・時限を読み取れません</span>}
-                      <span className="ml-2">{c.users}人</span>
+                        ? <span className="font-semibold text-fg-subtle">{tr.courseDefaults.notAClassList}</span>
+                        : parsed ? tr.courseDefaults.fromName(parsed) : <span className="text-warn font-semibold">{tr.courseDefaults.cannotParse}</span>}
+                      <span className="ml-2">{tr.courseDefaults.users(c.users)}</span>
                     </p>
                   </div>
                   <button
@@ -179,7 +186,7 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
                     className="flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3 transition-colors"
                   >
                     <FiPlus size={13} aria-hidden="true" />
-                    <span className="text-xs font-bold">既定値を追加</span>
+                    <span className="text-xs font-bold">{tr.courseDefaults.add}</span>
                   </button>
                 </div>
 
@@ -189,11 +196,11 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
                       <li key={d.id} className="flex items-center justify-between gap-2 rounded-md bg-surface-2 px-3 py-2 text-sm">
                         <span className="min-w-0">
                           <span className="font-semibold text-fg">{courseName(d.course_code)}</span>
-                          <span className="ml-2 text-fg-muted">{[d.not_a_class && '授業ではない', slotText(d.wday, d.periods), timesText(timesOf(d, d.periods ?? c.periods ?? [])) && `時刻 ${timesText(timesOf(d, d.periods ?? c.periods ?? []))}`, d.classroom && `教室 ${d.classroom}`, roomsText(d.period_times) && `教室（時限ごと） ${roomsText(d.period_times)}`, d.teacher && `担当 ${d.teacher}`].filter(Boolean).join('・') || '（値なし）'}</span>
+                          <span className="ml-2 text-fg-muted">{[d.not_a_class && tr.courseDefaults.notAClass, slotText(d.wday, d.periods, tr, lang), timesText(timesOf(d, d.periods ?? c.periods ?? []), tr) && tr.courseDefaults.times(timesText(timesOf(d, d.periods ?? c.periods ?? []), tr)), d.classroom && tr.courseDefaults.roomAll(d.classroom), roomsText(d.period_times, tr) && tr.courseDefaults.roomEach(roomsText(d.period_times, tr)), d.teacher && tr.courseDefaults.teacherIs(d.teacher)].filter(Boolean).join(tr.admin.sep) || tr.courseDefaults.noValue}</span>
                         </span>
                         <span className="flex-shrink-0 flex items-center gap-1">
-                          <button type="button" aria-label="編集" onClick={() => setEditing({ courseId: c.course_id, draft: { id: d.id, course_code: d.course_code, wday: d.wday, periods: d.periods ?? [], classroom: d.classroom ?? '', teacher: d.teacher ?? '', times: timesOf(d, d.periods ?? c.periods ?? []), notAClass: d.not_a_class } })} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
-                          <button type="button" aria-label="削除" onClick={() => remove(d.id)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
+                          <button type="button" aria-label={tr.admin.edit} onClick={() => setEditing({ courseId: c.course_id, draft: { id: d.id, course_code: d.course_code, wday: d.wday, periods: d.periods ?? [], classroom: d.classroom ?? '', teacher: d.teacher ?? '', times: timesOf(d, d.periods ?? c.periods ?? []), notAClass: d.not_a_class } })} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
+                          <button type="button" aria-label={tr.admin.delete} onClick={() => remove(d.id)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
                         </span>
                       </li>
                     ))}
@@ -227,6 +234,8 @@ function DefaultEditor({ draft, coursePeriods, courseOptions, onCancel, onSave }
   onSave: (draft: Draft) => void;
 }) {
   const [d, setD] = useState<Draft>(draft);
+  const tr = useT();
+  const lang = useLang();
   const toggle = (p: number) => setD((x) => ({ ...x, periods: x.periods.includes(p) ? x.periods.filter((y) => y !== p) : [...x.periods, p] }));
   // 時刻を入れる時限: この既定値で選んだ時限、なければコース名から読み取った時限
   const timePeriods = [...(d.periods.length ? d.periods : coursePeriods)].sort((a, b) => a - b);
@@ -234,24 +243,24 @@ function DefaultEditor({ draft, coursePeriods, courseOptions, onCancel, onSave }
     setD((x) => ({ ...x, times: { ...x.times, [String(p)]: { ...x.times[String(p)], [key]: value } } }));
   // 開始が終了より後になっている時限がないか
   const badPeriod = timePeriods.find((p) => { const t = d.times[String(p)]; return t?.start && t?.end && t.start >= t.end; });
-  const timeError = !d.notAClass && badPeriod ? `${badPeriod}限: 終了は開始より後にしてください` : null;
+  const timeError = !d.notAClass && badPeriod ? tr.admin.endAfterStart(badPeriod) : null;
   return (
     <div className="mt-3 rounded-lg bg-surface-2 px-4 py-3 space-y-3">
       {/* 名目上のコース（お知らせ用など、曜日・時限がそもそもない）は「授業ではない」にして時間割に出さない */}
       <label className="flex items-start gap-2 text-sm text-fg">
         <input type="checkbox" checked={d.notAClass} onChange={(e) => setD({ ...d, notAClass: e.target.checked })} className="mt-0.5 w-4 h-4 accent-[var(--color-accent-solid)]" />
         <span>
-          <span className="font-semibold">授業ではない</span>
-          <span className="block text-xs text-fg-muted">お知らせ用など、曜日・時限がそもそもない名目上のコース。対象の学生の時間割に出しません。</span>
+          <span className="font-semibold">{tr.courseDefaults.notAClass}</span>
+          <span className="block text-xs text-fg-muted">{tr.courseDefaults.notAClassHint}</span>
         </span>
       </label>
       {d.notAClass && (
         <div className="flex flex-wrap gap-4">
           <div>
-            <label className="block text-sm font-semibold text-fg mb-1">対象</label>
+            <label className="block text-sm font-semibold text-fg mb-1">{tr.admin.target}</label>
             <select value={d.course_code ?? ''} onChange={(e) => setD({ ...d, course_code: e.target.value || null })} className="h-9 bg-surface border border-line-strong rounded-md px-2 text-sm text-fg">
-              <option value="">全コース共通</option>
-              {courseOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+              <option value="">{tr.admin.allCourses}</option>
+              {courseOptions.map((o) => <option key={o.code} value={o.code}>{courseLabel(o.code, lang)}</option>)}
             </select>
           </div>
         </div>
@@ -259,30 +268,30 @@ function DefaultEditor({ draft, coursePeriods, courseOptions, onCancel, onSave }
       {!d.notAClass && (<>
       <div className="flex flex-wrap gap-4">
         <div>
-          <label className="block text-sm font-semibold text-fg mb-1">対象</label>
+          <label className="block text-sm font-semibold text-fg mb-1">{tr.admin.target}</label>
           <select value={d.course_code ?? ''} onChange={(e) => setD({ ...d, course_code: e.target.value || null })} className="h-9 bg-surface border border-line-strong rounded-md px-2 text-sm text-fg">
-            <option value="">全コース共通</option>
-            {courseOptions.map((o) => <option key={o.code} value={o.code}>{o.name}</option>)}
+            <option value="">{tr.admin.allCourses}</option>
+            {courseOptions.map((o) => <option key={o.code} value={o.code}>{courseLabel(o.code, lang)}</option>)}
           </select>
         </div>
         <div>
-          <label className="block text-sm font-semibold text-fg mb-1">曜日</label>
+          <label className="block text-sm font-semibold text-fg mb-1">{tr.admin.day}</label>
           <select value={d.wday ?? ''} onChange={(e) => setD({ ...d, wday: (e.target.value || null) as Weekday | null })} className="h-9 bg-surface border border-line-strong rounded-md px-2 text-sm text-fg">
-            <option value="">指定しない</option>
-            {WEEKDAYS.map((w) => <option key={w} value={w}>{WEEKDAY_LABELS[w]}曜</option>)}
+            <option value="">{tr.courseDefaults.noDay}</option>
+            {WEEKDAYS.map((w, i) => <option key={w} value={w}>{tr.admin.weekday(weekdayShort(lang, i + 1))}</option>)}
           </select>
         </div>
         <div>
-          <label className="block text-sm font-semibold text-fg mb-1">教室（全時限）</label>
-          <input value={d.classroom} maxLength={50} onChange={(e) => setD({ ...d, classroom: e.target.value })} placeholder="例: 353" className="w-32 h-9 bg-surface border border-line-strong rounded-md px-3 text-sm text-fg" />
+          <label className="block text-sm font-semibold text-fg mb-1">{tr.courseDefaults.roomAllLabel}</label>
+          <input value={d.classroom} maxLength={50} onChange={(e) => setD({ ...d, classroom: e.target.value })} placeholder={tr.courseDefaults.example} className="w-32 h-9 bg-surface border border-line-strong rounded-md px-3 text-sm text-fg" />
         </div>
         <div>
-          <label className="block text-sm font-semibold text-fg mb-1">担当の先生</label>
-          <input value={d.teacher} maxLength={100} onChange={(e) => setD({ ...d, teacher: e.target.value })} placeholder="空なら LMS の担当" className="w-48 h-9 bg-surface border border-line-strong rounded-md px-3 text-sm text-fg" />
+          <label className="block text-sm font-semibold text-fg mb-1">{tr.courseDefaults.teacher}</label>
+          <input value={d.teacher} maxLength={100} onChange={(e) => setD({ ...d, teacher: e.target.value })} placeholder={tr.courseDefaults.teacherPlaceholder} className="w-48 h-9 bg-surface border border-line-strong rounded-md px-3 text-sm text-fg" />
         </div>
       </div>
       <fieldset>
-        <legend className="text-sm font-semibold text-fg mb-1">時限（指定しないならどれも選ばない）</legend>
+        <legend className="text-sm font-semibold text-fg mb-1">{tr.courseDefaults.periodsLegend}</legend>
         <div className="flex flex-wrap gap-1.5">
           {[1, 2, 3, 4, 5, 6].map((p) => (
             <button key={p} type="button" aria-pressed={d.periods.includes(p)} onClick={() => toggle(p)}
@@ -293,10 +302,10 @@ function DefaultEditor({ draft, coursePeriods, courseOptions, onCancel, onSave }
         </div>
       </fieldset>
       {/* 授業の時刻: 時限ごとに、本来の時刻とずれているときだけ入れる（例: 水曜 1〜4 限がすべてずれている授業） */}
-      <fieldset>
-        <legend className="text-sm font-semibold text-fg mb-1">時刻・教室（本来の時刻とずれている時限・教室が違う時限だけ）</legend>
+      <fieldset className="min-w-0">
+        <legend className="text-sm font-semibold text-fg mb-1">{tr.courseDefaults.timesLegend}</legend>
         {timePeriods.length === 0 ? (
-          <p className="text-xs text-fg-subtle">先に時限を選ぶと、時限ごとの時刻を入れられます。</p>
+          <p className="text-xs text-fg-subtle">{tr.courseDefaults.pickPeriodFirst}</p>
         ) : (
           <div className="space-y-1.5">
             {timePeriods.map((p) => {
@@ -307,31 +316,31 @@ function DefaultEditor({ draft, coursePeriods, courseOptions, onCancel, onSave }
                 // 1 行目: 時限と時刻、2 行目: 教室（この時限だけ違うとき。空なら「教室（全時限）」）と本来の時刻
                 <div key={p} className="space-y-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="w-9 flex-shrink-0 text-sm font-bold text-accent">{p}限</span>
-                    <input type="time" aria-label={`${p}限の開始`} value={t.start ?? ''} onChange={(e) => setTime(p, 'start', e.target.value)} className={`w-[6.5rem] min-w-0 h-9 bg-surface border rounded-md px-2 text-sm text-fg tabular-nums ${bad ? 'border-down' : 'border-line-strong'}`} />
-                    <span className="text-fg-muted">〜</span>
-                    <input type="time" aria-label={`${p}限の終了`} value={t.end ?? ''} onChange={(e) => setTime(p, 'end', e.target.value)} className={`w-[6.5rem] min-w-0 h-9 bg-surface border rounded-md px-2 text-sm text-fg tabular-nums ${bad ? 'border-down' : 'border-line-strong'}`} />
+                    <span className="w-9 flex-shrink-0 text-sm font-bold text-accent">{tr.admin.periodN(p)}</span>
+                    <input type="time" aria-label={tr.admin.startOf(p)} value={t.start ?? ''} onChange={(e) => setTime(p, 'start', e.target.value)} className={`w-[6.5rem] min-w-0 h-9 bg-surface border rounded-md px-2 text-sm text-fg tabular-nums ${bad ? 'border-down' : 'border-line-strong'}`} />
+                    <span className="text-fg-muted">{tr.admin.to}</span>
+                    <input type="time" aria-label={tr.admin.endOf(p)} value={t.end ?? ''} onChange={(e) => setTime(p, 'end', e.target.value)} className={`w-[6.5rem] min-w-0 h-9 bg-surface border rounded-md px-2 text-sm text-fg tabular-nums ${bad ? 'border-down' : 'border-line-strong'}`} />
                   </div>
-                  <div className="flex items-center gap-1.5 pl-[2.625rem]">
-                    <span className="text-xs text-fg-muted">教室</span>
-                    <input aria-label={`${p}限の教室`} value={t.room ?? ''} maxLength={50} onChange={(e) => setTime(p, 'room', e.target.value)} placeholder={d.classroom.trim() || '教室'} className="w-20 h-8 bg-surface border border-line-strong rounded-md px-2 text-sm text-fg" />
-                    {base && <span className="ml-1 text-xs text-fg-subtle tabular-nums">本来 {formatHm(base.start)}〜{formatHm(base.end)}</span>}
+                  <div className="flex flex-wrap items-center gap-1.5 pl-[2.625rem]">
+                    <span className="text-xs text-fg-muted">{tr.admin.room}</span>
+                    <input aria-label={tr.admin.roomOf(p)} value={t.room ?? ''} maxLength={50} onChange={(e) => setTime(p, 'room', e.target.value)} placeholder={d.classroom.trim() || tr.admin.room} className="w-20 h-8 bg-surface border border-line-strong rounded-md px-2 text-sm text-fg" />
+                    {base && <span className="ml-1 text-xs text-fg-subtle tabular-nums">{tr.admin.usual(formatHm(base.start), formatHm(base.end))}</span>}
                   </div>
                 </div>
               );
             })}
             {Object.values(d.times).some((t) => t?.start || t?.end) && (
-              <button type="button" onClick={() => setD({ ...d, times: Object.fromEntries(Object.entries(d.times).map(([p, t]) => [p, t.room ? { room: t.room } : {}])) })} className="h-8 px-3 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-xs font-bold">すべて本来の時刻に戻す</span></button>
+              <button type="button" onClick={() => setD({ ...d, times: Object.fromEntries(Object.entries(d.times).map(([p, t]) => [p, t.room ? { room: t.room } : {}])) })} className="h-8 px-3 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-xs font-bold">{tr.courseDefaults.resetTimes}</span></button>
             )}
           </div>
         )}
-        <p className="mt-1 text-xs text-fg-subtle">時刻が空の時限は本来の時刻、教室が空の時限は「教室（全時限）」です。時間割・授業前の通知・カレンダー連携がこれに合います。</p>
+        <p className="mt-1 text-xs text-fg-subtle">{tr.courseDefaults.timesHint}</p>
         {timeError && <p role="alert" className="mt-1 text-xs text-down font-semibold">{timeError}</p>}
       </fieldset>
       </>)}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className="h-9 px-4 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-sm font-bold">やめる</span></button>
-        <button type="button" onClick={() => onSave({ ...d, times: Object.fromEntries(Object.entries(d.times).filter(([p]) => timePeriods.includes(Number(p)))) })} disabled={!!timeError} className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent disabled:opacity-50"><span className="text-sm font-bold">保存</span></button>
+        <button type="button" onClick={onCancel} className="h-9 px-4 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-sm font-bold">{tr.admin.cancel}</span></button>
+        <button type="button" onClick={() => onSave({ ...d, times: Object.fromEntries(Object.entries(d.times).filter(([p]) => timePeriods.includes(Number(p)))) })} disabled={!!timeError} className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent disabled:opacity-50"><span className="text-sm font-bold">{tr.admin.save}</span></button>
       </div>
     </div>
   );
