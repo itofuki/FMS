@@ -50,6 +50,11 @@ export default function KeyboardShortcuts({ extraRows = [] }: { extraRows?: Shor
     { keys: ['?'], label: t.shortcuts.keys.help },
     { keys: ['Mod', 'K'], label: t.shortcuts.keys.palette },
     { keys: ['Esc'], label: t.shortcuts.keys.close },
+    { keys: ['j'], label: t.shortcuts.keys.next },
+    { keys: ['k'], label: t.shortcuts.keys.prev },
+    { keys: ['Enter'], label: t.shortcuts.keys.open },
+    { keys: ['x'], label: t.shortcuts.keys.done },
+    { keys: ['n'], label: t.shortcuts.keys.add },
     ...extraRows,
   ];
 
