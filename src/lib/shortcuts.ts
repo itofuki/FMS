@@ -41,6 +41,28 @@ export function isPlainKey(e: KeyboardEvent): boolean {
   return !e.isComposing && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target);
 }
 
+/** Ctrl/⌘ + Enter（複数行の入力欄で送信する）か。変換中は送らない */
+export function isSubmitKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing'>, mac = isMac()): boolean {
+  const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  return mod && !e.altKey && !e.shiftKey && !e.isComposing && e.key === 'Enter';
+}
+
+/** 画面に見えている、いちばん上の検索欄（なければ null） */
+export function findSearchInput(root: ParentNode = document): HTMLInputElement | null {
+  const inputs = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="search"]'));
+  return inputs.find((el) => !el.disabled && el.getClientRects().length > 0) ?? null;
+}
+
+/** 入力された文字を、全角の英数字・記号を半角にして、前後の空白を除く（出席パスワードなど） */
+export function normalizeTyped(value: string): string {
+  return value.normalize('NFKC').trim();
+}
+
+/** 細かく指せる道具（マウスなど）で使っている端末か。スマホで開いたときに、勝手にキーボードを出さないために使う */
+export function hasFinePointer(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches;
+}
+
 export type Command = {
   id: string;
   label: string;
