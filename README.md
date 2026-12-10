@@ -152,6 +152,8 @@ cp .env.example .env.local   # VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY を設
 ```bash
 npm run dev     # 開発サーバー (http://localhost:5173)
 npm test        # ユニットテスト (Vitest)
+npm run test:e2e  # キー操作のテスト (Playwright。e2e/*.e2e.ts)。マウスを使わずに主な操作を通す。Supabase は仮のもの（e2e/fakeSupabase.ts）
+                  # 初めては npx playwright install chromium。入っているブラウザを使うときは PLAYWRIGHT_CHROMIUM=<chrome の場所>
 npm run lint    # ESLint（supabase/functions は Deno 向けのため対象外）
 npm run build   # 型チェック + 本番ビルド + OGP（dist/og/ja.png・en.png と英語の dist/en/index.html。scripts/build-ogp.mjs。Google Fonts から字を取るのでネットが要る）
                 # + ログイン画面の HTML を先に作る（トップ・/login の日本語・英語。scripts/prerender.mjs。マイページ用の中身のない HTML は dist/app.html）

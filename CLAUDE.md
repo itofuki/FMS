@@ -21,13 +21,14 @@
 | 型チェック | `npx tsc -p tsconfig.app.json --noEmit` |
 | lint | `npx eslint src`（CI は `npm run lint`） |
 | テスト | `npx vitest run`（CI は `npm test`） |
+| キー操作のテスト | `PLAYWRIGHT_CHROMIUM=~/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome npm run test:e2e`（Supabase は仮のもの。CI でも動く） |
 | ビルド | `npm run build` |
 | Edge Functions の型チェック | `deno check --config supabase/functions/<名前>/deno.json supabase/functions/<名前>/index.ts`（deno は手元にない。使うときは作業用の一時フォルダに入れ、できた `deno.lock` は消す） |
 | 本番 DB にマイグレーションを当てる | `npx --no-install supabase db push --linked`（OK をもらってから） |
 | 本番 DB を読むだけ | `npx --no-install supabase db query --linked "<SQL>"` |
 | Edge Functions を公開 | `npx --no-install supabase functions deploy <名前>…`（`--linked` は付けない。OK をもらってから） |
 
-PR を出す前に、型チェック・lint・テストを通す。CI（`.github/workflows/ci.yml`）は、画面（lint・テスト・ビルド）と Edge Functions（deno check）を確かめる。
+PR を出す前に、型チェック・lint・テストを通す。CI（`.github/workflows/ci.yml`）は、画面（lint・テスト・ビルド）、キー操作のテスト（Playwright）、Edge Functions（deno check）を確かめる。
 
 ## 構成
 - `src/pages`・`src/components`：画面。`src/hooks`：データの取得（react-query）。`src/lib`：計算・LMS との通信（テストは同じ名前の `.test.ts`）
