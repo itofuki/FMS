@@ -49,6 +49,7 @@ FMSは、学内の施設開放スケジュール（自習室・談話室）、�
 * **Date Utility**: `date-fns`, `dayjs`
 * **Styling**: Tailwind CSS
 * **Hosting**: Vercel
+  * `vercel.json` で、URL ごとに返す HTML（トップ・ログインは先に作った HTML、マイページは中身のない HTML、それ以外は 404）と、セキュリティのヘッダー（`X-Content-Type-Options`・`Referrer-Policy`・`X-Frame-Options`・CSP の `frame-ancestors`）を決めている
 
 ### テーマ（ライト / ダーク）
 * 設定画面とヘッダーのボタンで「ライト / ダーク」を切り替えられます（端末ごとに保存。未選択のときは端末の設定に合わせて表示）。
