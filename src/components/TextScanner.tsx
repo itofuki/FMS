@@ -129,11 +129,6 @@ export default function TextScanner({ onPick, onAttendQr, onClose }: {
     };
   }, [phase.kind, startCamera, digitalRef]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   const shoot = async () => {
     const video = videoRef.current;

@@ -5,7 +5,7 @@
  * 「出席ページを開く」か「QR を読み取る」を選んでもらう（Android・PC で本文を押したときも同じ）。
  * 出席ページの URL は通知から受け取るが、LMS のページ以外は開かない（ほかのサイトへ飛ばされないように）。
  */
-import { useEffect } from 'react';
+import { useDialog } from '../hooks/useDialog';
 import { createPortal } from 'react-dom';
 import { FiCheckCircle, FiExternalLink } from 'react-icons/fi';
 import { BsQrCodeScan } from 'react-icons/bs';
@@ -14,16 +14,14 @@ import { useT } from '../i18n';
 
 export default function AttendPrompt({ info, onScan, onClose }: { info: AttendPromptInfo; onScan: () => void; onClose: () => void }) {
   const t = useT();
-  // Esc で閉じる
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Esc で閉じる・Tab を中で回す・閉じたら開いたボタンへフォーカスを戻す
+  const dialogRef = useDialog<HTMLDivElement>(onClose);
 
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/40" onClick={onClose}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="attend-prompt-title"

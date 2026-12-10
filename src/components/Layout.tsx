@@ -22,6 +22,7 @@ import { useSidebar, type ChapterLink } from "../contexts/SidebarContext";
 import Avatar from "./Avatar";
 import { displayName, useCurrentUser } from "../hooks/useCurrentUser";
 import { useWhatsNew } from "../lib/whatsNew";
+import { focusables } from "../hooks/useDialog";
 import { FiMoreHorizontal, FiSettings, FiCalendar, FiFileText, FiBookOpen, FiFolder, FiMessageSquare, FiExternalLink, FiCheckSquare } from "react-icons/fi";
 
 const getChapterIcon = (id: string, size: number = 20, strokeWidth = 2) => {
@@ -284,6 +285,22 @@ export default function Layout() {
     return () => root.removeEventListener('scroll', onScroll);
   }, []);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // スマホのメニュー：開いたら中の最初のリンクへフォーカスを移し、Esc で閉じ、閉じたら開いたボタンへ戻す
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (drawerRef.current) focusables(drawerRef.current)[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.isComposing) setIsMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [isMobileMenuOpen, setIsMobileMenuOpen]);
   const touchStartRef = useRef<{ x: number, y: number } | null>(null);
   const isDraggingRef = useRef<boolean | null>(null);
 
@@ -336,7 +353,12 @@ export default function Layout() {
       <LangHead />
       {/* スマホ: スワイプや「その他」で引き出すナビ（メイン画面の下に置き、メイン画面を右にずらして見せる） */}
       {hasNav && (
-        <div className="md:hidden fixed inset-y-0 left-0 w-80 bg-surface z-0 px-3 border-r border-line">
+        <div
+          ref={drawerRef}
+          // 閉じているあいだは、Tab で隠れたメニューに入らないようにする
+          inert={!isMobileMenuOpen}
+          className="md:hidden fixed inset-y-0 left-0 w-80 bg-surface z-0 px-3 border-r border-line"
+        >
           <SidebarContent drawer links={chapterLinks} activeId={activeChapter} onNavigate={requestChapter} closeMenu={() => setIsMobileMenuOpen(false)} />
         </div>
       )}

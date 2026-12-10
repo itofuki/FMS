@@ -11,6 +11,7 @@ import { FiArrowLeft, FiCheckCircle, FiCheckSquare, FiChevronRight, FiEdit3, FiR
 import { ExplanationBox, ResultBanner } from './QuizParts';
 import { CHOICE_LABELS, type DailyAnswer, type FeBlock, type FeQuestion } from '../lib/dailyQuestion';
 import { useToday, type FeDeck } from '../hooks/useDailyQuestion';
+import { useDialog } from '../hooks/useDialog';
 import { useLang, useT } from '../i18n';
 
 // ---- 問題の表示 ----
@@ -109,18 +110,20 @@ export function QuestionView({ question, answered, onAnswer, actions }: { questi
 
 function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const tr = useT();
+  // Esc で閉じる・Tab を中で回す・閉じたら開いたボタンへフォーカスを戻す
+  const dialogRef = useDialog<HTMLDivElement>(onClose);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
     // 後ろの画面はスクロールさせない
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
-  }, [onClose]);
+    return () => { document.body.style.overflow = prev; };
+  }, []);
 
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/40" onClick={onClose}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="daily-question-title"
