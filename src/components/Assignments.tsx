@@ -1,5 +1,6 @@
 /* src/components/Assignments.tsx */
 
+import { useSearchParams } from 'react-router-dom';
 import React, { useState, useMemo, useRef, useEffect, lazy, Suspense } from 'react';
 import { dbErrorText } from '../lib/dbError';
 import { supabase } from '../lib/supabaseClient';
@@ -116,6 +117,16 @@ const SUMMARY_ORDER: AssignmentGroupKey[] = ['overdue', 'today', 'week', 'later'
 // 課題の絞り込みを覚えておく場所
 const FILTER_STORAGE_KEY = 'fms_assignments_filter';
 
+/** 前回選んだ絞り込み（なければ、すべて） */
+function savedDeadlineFilter(): DeadlineRange {
+  try {
+    const saved = localStorage.getItem(FILTER_STORAGE_KEY);
+    return DEADLINE_RANGES.includes(saved as DeadlineRange) ? (saved as DeadlineRange) : 'all';
+  } catch {
+    return 'all';
+  }
+}
+
 const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
   const queryClient = useQueryClient();
   const tr = useT();
@@ -153,22 +164,26 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
   }, []);
   // 完了した課題は普段は畳んでおく
   const [showDone, setShowDone] = useState(false);
-  // 絞り込み（すべて / 24時間以内 / 1週間以内 / 1ヶ月以内 / 期限切れ / 完了）
-  // 前回選んだ絞り込みを覚えておく（この端末の中だけ）。初めてはすべて
-  const [deadlineFilter, setDeadlineFilterState] = useState<DeadlineRange>(() => {
-    try {
-      const saved = localStorage.getItem(FILTER_STORAGE_KEY);
-      return DEADLINE_RANGES.includes(saved as DeadlineRange) ? (saved as DeadlineRange) : 'all';
-    } catch {
-      return 'all';
-    }
-  });
+  // 絞り込み（すべて / 24時間以内 / 1週間以内 / 1ヶ月以内 / 期限切れ / 完了）と、一覧 / カレンダーは URL（?due=…&view=…）に入れる。
+  // 再読み込みや共有で同じ画面に戻れるようにするため。URL にない絞り込みは、前回選んだもの（この端末の中だけ）。初めてはすべて
+  const [searchParams, setSearchParams] = useSearchParams();
+  const dueParam = searchParams.get('due');
+  const deadlineFilter: DeadlineRange = DEADLINE_RANGES.includes(dueParam as DeadlineRange)
+    ? (dueParam as DeadlineRange)
+    : savedDeadlineFilter();
+  const setParam = (key: string, value: string, replace: boolean) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set(key, value);
+      return next;
+    }, { replace });
   const setDeadlineFilter = (r: DeadlineRange) => {
-    setDeadlineFilterState(r);
     try { localStorage.setItem(FILTER_STORAGE_KEY, r); } catch { /* 保存できなくても絞り込みは効く */ }
+    setParam('due', r, true);
   };
-  // 見出しのタブ: 一覧 / カレンダー。カレンダーで選んでいる日（日本時間の YYYY-MM-DD）
-  const [view, setView] = useState<'list' | 'calendar'>('list');
+  // 見出しのタブ: 一覧 / カレンダー（戻るで前のタブに戻れるように、履歴に残す）。カレンダーで選んでいる日（日本時間の YYYY-MM-DD）
+  const view: 'list' | 'calendar' = searchParams.get('view') === 'calendar' ? 'calendar' : 'list';
+  const setView = (v: 'list' | 'calendar') => { if (v !== view) setParam('view', v, false); };
   const [calendarDay, setCalendarDay] = useState(() => jstYmd(new Date()));
 
   // 添付の音声ファイル再生用（tokenクエリ付きURLはRangeリクエストに対応していないため、Blobで一括取得して再生する）
