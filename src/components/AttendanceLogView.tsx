@@ -4,6 +4,7 @@
  */
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { deleteWithUndo } from '../lib/undoableDelete';
 import { formatDateTime, useLang, useT, type Dict } from '../i18n';
 import { clearAttendLog, readAttendLog, type AttendLogEntry, type ViewState } from '../lib/attendanceLog';
 
@@ -27,10 +28,16 @@ export default function AttendanceLogView() {
       toast.error(tr.common.copyFailed);
     }
   };
+  // 確認のダイアログは出さず、消したあと数秒「元に戻す」を出す（押されなければ本当に消す）
   const clear = () => {
-    if (!window.confirm(tr.attendLog.confirmClear)) return;
-    clearAttendLog();
-    setLog([]);
+    const before = log;
+    deleteWithUndo({
+      message: tr.attendLog.cleared,
+      undoLabel: tr.common.undo,
+      hide: () => setLog([]),
+      restore: () => setLog(before),
+      commit: () => clearAttendLog(),
+    });
   };
 
   if (log.length === 0) return <p className="text-sm text-fg-muted">{tr.attendLog.empty}</p>;

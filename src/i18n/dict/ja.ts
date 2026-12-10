@@ -12,6 +12,7 @@ export const ja = {
   common: {
     loading: '読み込み中',
     close: '閉じる',
+    undo: '元に戻す',
     today: '今日',
     period: (n: number | string) => `${n}限`,
     /** 狭いところ（見出し）に出す時限 */
@@ -213,7 +214,7 @@ export const ja = {
     undo: '元に戻す',
     markedPending: (title: string) => `「${title}」を未完了に戻しました`,
     submitted: (title: string) => `「${title}」を提出しました`,
-    confirmDelete: '本当にこの課題を削除しますか？',
+    deleted: (title: string) => `「${title}」を削除しました`,
     done: '完了',
     pending: '未完了',
     fetching: '取得中…',
@@ -488,7 +489,7 @@ export const ja = {
     results: { ok: '出席済み', password: 'パスワード違い', unknown: '確かめられなかった', error: 'エラー' },
     state: (done: string, open: boolean) => `記録 ${done} 回・ボタン${open ? 'あり' : 'なし'}`,
     unreadable: '読めなかった',
-    confirmClear: '出席の送信の記録を消しますか？（LMS の出欠には影響しません）',
+    cleared: '出席の送信の記録を消しました（LMS の出欠には影響しません）',
     empty: 'まだ記録はありません。FMS から出席を送ると、ここに残ります。',
     assignment: '課題の提出',
     attendance: '出席',
@@ -761,7 +762,7 @@ export const ja = {
   /** 管理者: コースの既定値 */
   courseDefaults: {
     listFailed: (msg: string) => `コースの一覧を読めませんでした: ${msg}`,
-    confirmDelete: 'この既定値を削除しますか？',
+    deleted: '既定値を削除しました',
     filter: 'コース名で絞り込む',
     none: '対象のコースがありません（ユーザーが LMS から取り込んだコースが出ます）。',
     notAClassList: '授業ではない（時間割に出さない）',
@@ -794,7 +795,6 @@ export const ja = {
     saveFailed: (msg: string) => `問題の保存に失敗しました: ${msg}`,
     deleted: '問題を削除しました。',
     deleteFailed: '問題の削除に失敗しました。',
-    confirmDelete: '本当にこの問題を削除しますか？',
     needChoices: '選択肢を4つとも入力し、正解を選んでください。',
     needBlank: '穴埋めの問題文には、答えの部分に「＿＿＿」を入れてください。',
     uploadFailed: '画像のアップロードに失敗しました。',

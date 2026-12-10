@@ -24,6 +24,7 @@ import { useLmsEvents } from '../hooks/useLmsEvents';
 import { useListKeys } from '../hooks/useListKeys';
 import { useDbAssignments, useDbSubjects, useLmsStatuses } from '../hooks/useAssignmentSources';
 import { withLmsToken } from '../lib/lms';
+import { deleteWithUndo } from '../lib/undoableDelete';
 import { assignCmidFromUrl } from '../lib/assignSubmit';
 import { DEADLINE_RANGES, deadlineRangeLabel, inDeadlineRange, type DeadlineRange } from '../lib/assignments';
 // 課題の提出の欄（開いたときだけ読み込む）
@@ -465,10 +466,20 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     }
   };
 
-  const handleDeleteAssignment = (id: number | string, isLms: boolean) => {
-    if (isLms) return; 
-    if (!window.confirm(tr.assignments.confirmDelete)) return;
-    deleteMutation.mutate(id as number);
+  // 確認のダイアログは出さず、消したあと数秒「元に戻す」を出す（押されなければ本当に消す）
+  const handleDeleteAssignment = (id: number | string, isLms: boolean, title: string) => {
+    if (isLms) return;
+    deleteWithUndo({
+      message: tr.assignments.deleted(title),
+      undoLabel: tr.common.undo,
+      hide: () => {
+        if (editingId === id) resetForm();
+        queryClient.setQueryData(['assignments'], (old: Assignment[] | undefined) => old?.filter(a => a.id !== id));
+      },
+      // まだ DB からは消していないので、読み直せば戻る
+      restore: () => queryClient.invalidateQueries({ queryKey: ['assignments'] }),
+      commit: () => deleteMutation.mutateAsync(id as number).catch(() => queryClient.invalidateQueries({ queryKey: ['assignments'] })),
+    });
   };
 
   const unifiedAssignments = useMemo(() => mergeAssignments({
@@ -611,7 +622,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
         </Menu.Target>
         <Menu.Dropdown>
           <Menu.Item leftSection={<FiEdit2 size={14} />} onClick={() => handleEditClick(assignment)}>{tr.assignments.edit}</Menu.Item>
-          <Menu.Item color="red" leftSection={<FiTrash2 size={14} />} onClick={() => handleDeleteAssignment(assignment.id, assignment.isLms)}>{tr.assignments.delete}</Menu.Item>
+          <Menu.Item color="red" leftSection={<FiTrash2 size={14} />} onClick={() => handleDeleteAssignment(assignment.id, assignment.isLms, title)}>{tr.assignments.delete}</Menu.Item>
         </Menu.Dropdown>
       </Menu>
     ) : null;
