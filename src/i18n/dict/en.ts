@@ -940,6 +940,21 @@ export const en: Dict = {
     willBeLabel: (label: string) => `“${label}”`,
     willBePost: '',
   },
+  shortcuts: {
+    title: 'Keyboard shortcuts',
+    note: 'Single-key shortcuts are off while you are typing in a field.',
+    paletteLabel: 'Command palette',
+    palettePlaceholder: 'Type a screen or action',
+    paletteHint: '↑↓ to choose, Enter to run, Esc to close',
+    noResults: 'No matches',
+    open: (name) => `Open ${name}`,
+    showHelp: 'Show keyboard shortcuts',
+    keys: {
+      help: 'Show this list',
+      palette: 'Find and run a screen or action by name',
+      close: 'Close a dialog or menu',
+    },
+  },
   meta: {
     description: 'Your timetable, LMS assignments and attendance on one screen. Get reminders before class and keep track of deadlines.',
     title: (page: string) => `${page} | FMS`,

@@ -23,6 +23,7 @@ import Avatar from "./Avatar";
 import { displayName, useCurrentUser } from "../hooks/useCurrentUser";
 import { useWhatsNew } from "../lib/whatsNew";
 import { focusables } from "../hooks/useDialog";
+import KeyboardShortcuts from "./KeyboardShortcuts";
 import { FiMoreHorizontal, FiSettings, FiCalendar, FiFileText, FiBookOpen, FiFolder, FiMessageSquare, FiExternalLink, FiCheckSquare } from "react-icons/fi";
 
 const getChapterIcon = (id: string, size: number = 20, strokeWidth = 2) => {
@@ -351,6 +352,8 @@ export default function Layout() {
     >
       {/* <html lang>・canonical・hreflang を、いまの言語に合わせる */}
       <LangHead />
+      {/* ? で一覧、Ctrl/⌘ + K でコマンドパレット（ログインしてメニューがあるときだけ） */}
+      {hasNav && <KeyboardShortcuts />}
       {/* スマホ: スワイプや「その他」で引き出すナビ（メイン画面の下に置き、メイン画面を右にずらして見せる） */}
       {hasNav && (
         <div
