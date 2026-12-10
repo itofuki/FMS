@@ -11,6 +11,7 @@ import { PageSkeleton } from './Skeleton';
 import { FiCheckSquare, FiCheck, FiX, FiPlus, FiEdit2, FiTrash2, FiTool, FiArrowLeft, FiRefreshCw, FiHelpCircle, FiInbox, FiChevronRight, FiCheckCircle, FiXCircle, FiImage } from 'react-icons/fi';
 import { Textarea, TextInput, Select, SegmentedControl, Radio, Button, Group, FileInput } from '@mantine/core';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { deleteWithUndo } from '../lib/undoableDelete';
 import { useUserProfile } from '../hooks/useUserProfile';
 import { acceptedAnswers, isFillBlankCorrect } from '../lib/fillBlank';
 import { toast } from 'sonner';
@@ -176,11 +177,12 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['quizQuestions'] });
-      toast.success(tr.quizAdmin.deleted);
     },
     onError: (error) => {
       console.error('Error deleting quiz question:', error);
       toast.error(tr.quizAdmin.deleteFailed);
+      // 消せなかったので、一覧を読み直して元に戻す
+      queryClient.invalidateQueries({ queryKey: ['quizQuestions'] });
     },
   });
 
@@ -219,9 +221,15 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
     }
   };
 
+  // 確認のダイアログは出さず、消したあと数秒「元に戻す」を出す（押されなければ本当に消す）
   const handleDeleteQuestion = (id: number) => {
-    if (!window.confirm(tr.quizAdmin.confirmDelete)) return;
-    deleteMutation.mutate(id);
+    deleteWithUndo({
+      message: tr.quizAdmin.deleted,
+      undoLabel: tr.common.undo,
+      hide: () => queryClient.setQueriesData<{ id: number }[]>({ queryKey: ['quizQuestions'] }, (old) => old?.filter((q) => q.id !== id)),
+      restore: () => queryClient.invalidateQueries({ queryKey: ['quizQuestions'] }),
+      commit: () => deleteMutation.mutate(id),
+    });
   };
 
   const handleChoiceTextChange = (index: number, value: string) => {

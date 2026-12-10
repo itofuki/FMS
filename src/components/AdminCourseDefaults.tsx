@@ -6,6 +6,7 @@
  * 時間割に使う値の優先順: 本人の設定 > コース別の既定値 > 全コース共通の既定値 > LMS のコース名から読み取った値。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { deleteWithUndo } from '../lib/undoableDelete';
 import { toast } from 'sonner';
 import { FiEdit2, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { supabase } from '../lib/supabaseClient';
@@ -133,15 +134,20 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
     onChanged?.();
   };
 
-  const remove = async (id: number) => {
-    if (!window.confirm(tr.courseDefaults.confirmDelete)) return;
-    const { error } = await supabase.from('lms_course_defaults').delete().eq('id', id);
-    if (error) {
-      toast.error(tr.admin.deleteFailed(error.message));
-      return;
-    }
-    await load();
-    onChanged?.();
+  // 確認のダイアログは出さず、消したあと数秒「元に戻す」を出す（押されなければ本当に消す）
+  const remove = (id: number) => {
+    deleteWithUndo({
+      message: tr.courseDefaults.deleted,
+      undoLabel: tr.common.undo,
+      hide: () => setDefaults((prev) => prev.filter((d) => d.id !== id)),
+      restore: () => void load(),
+      commit: async () => {
+        const { error } = await supabase.from('lms_course_defaults').delete().eq('id', id);
+        if (error) toast.error(tr.admin.deleteFailed(error.message));
+        await load();
+        if (!error) onChanged?.();
+      },
+    });
   };
 
   const filtered = useMemo(
