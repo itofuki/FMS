@@ -5,7 +5,7 @@
  * 送ったあと LMS を読み直して、記録できたかを確かめる。記録できた回は端末に覚えておき「出席済み」と出す。
  * 確かめられないときは出席ページへのリンクを出す（今までどおり LMS で入れられる）。
  */
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { FiCamera, FiCheckCircle, FiExternalLink } from 'react-icons/fi';
@@ -15,6 +15,7 @@ import { submitAttendance, type AttendanceQr } from '../lib/attendanceMark';
 import { debugSubmit, isDebugAttend } from '../lib/debugAttend';
 import { addAttendLog } from '../lib/attendanceLog';
 import { useOpenAttendance, type AttendTarget } from '../hooks/useOpenAttendance';
+import { useDialog } from '../hooks/useDialog';
 import { useT } from '../i18n';
 
 /** FMS から出席を入れた日（出欠ページごと）。同じ日に開き直しても「出席済み」と出す */
@@ -310,15 +311,14 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
 /** 下から出る出席の画面（通知から来たときなど） */
 export default function AttendDialog({ target, onScan, onClose }: { target: AttendTarget; onScan?: () => void; onClose: () => void }) {
   const t = useT();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Esc で閉じる・Tab を中で回す・閉じたら開いたボタンへフォーカスを戻す
+  const dialogRef = useDialog<HTMLDivElement>(onClose);
 
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/40" onClick={onClose}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="attend-dialog-title"

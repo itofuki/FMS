@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { FiX } from 'react-icons/fi';
 import { MdFlashlightOff, MdFlashlightOn } from 'react-icons/md';
 import type { useCameraZoom } from '../hooks/useCameraZoom';
+import { useDialog } from '../hooks/useDialog';
 import { useT } from '../i18n';
 
 /** 読み取る場所の目印の大きさ（画面の幅の 72%・高さの 40%・300px のうち小さいもの） */
@@ -48,12 +49,18 @@ export default function CameraScreen({
 }) {
   const camera = !sheet;
   const t = useT();
+  // Esc で閉じる・Tab を中で回す・閉じたら開いたボタンへフォーカスを戻す
+  const dialogRef = useDialog<HTMLDivElement>(onClose);
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      ref={camera ? zoom.pinchRef : undefined}
+      ref={(el) => {
+        dialogRef.current = el;
+        if (camera) zoom.pinchRef(el);
+      }}
+      tabIndex={-1}
       className={`fixed inset-0 z-[100] overflow-hidden text-white ${camera ? 'bg-black touch-none' : 'bg-black/80'}`}
     >
       {camera && (

@@ -70,13 +70,6 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
   const zoom = useCameraZoom();
   const { attach, digitalRef } = zoom;
 
-  // 開いたら選択中の位置をダイアログの中（閉じるボタン）へ移し、閉じたら元のボタンへ戻す（キーボード操作用）
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
-    return () => previous?.focus?.();
-  }, []);
-
   useEffect(() => {
     let stream: MediaStream | null = null;
     let raf = 0;
@@ -129,27 +122,13 @@ export default function QrScanner({ onClose, targets = [] }: Props) {
       }
     })();
 
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') return onClose();
-      // Tab でダイアログの外へ出ないよう、最後の要素の次は最初へ戻す
-      if (e.key === 'Tab') {
-        const dialog = closeRef.current?.closest('[role="dialog"]');
-        const items = dialog ? Array.from(dialog.querySelectorAll<HTMLElement>('button, a[href]')) : [];
-        if (items.length === 0) return;
-        const first = items[0];
-        const last = items[items.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-      }
-    };
-    window.addEventListener('keydown', onKey);
+    // Esc・Tab・フォーカスの移動は CameraScreen（useDialog）がまとめて扱う
     return () => {
       stopped = true;
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach((t) => t.stop());
-      window.removeEventListener('keydown', onKey);
     };
-  }, [onClose, attach, digitalRef]);
+  }, [attach, digitalRef]);
 
   // 時間割の右の列の中ではなく body の直下に出す（外側の要素の重なり順・transform に縛られて、
   // 授業カードの後ろに回ってしまうのを防ぐ）

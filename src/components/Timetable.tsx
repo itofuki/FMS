@@ -31,6 +31,7 @@ import { applyClassExceptions, fetchClassExceptions, type ClassException } from 
 import { breakOn, breakPeriodLabel, fetchSchoolBreaks, type SchoolBreak } from '../lib/schoolBreaks';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCurrentUser } from '../hooks/useCurrentUser';
+import { useDialog } from '../hooks/useDialog';
 import { useUnifiedAssignments } from '../hooks/useUnifiedAssignments';
 import { useAttendance, type AttendanceMap } from '../hooks/useAttendance';
 import { type AttendanceSummary } from '../lib/attendance';
@@ -375,11 +376,8 @@ function ClassPeek({ subject: s, date, from, onClose }: { subject: Subject; date
   // 長押しで開いた直後、指を離したときの「押した」が背景に当たって閉じてしまわないよう、開いてすぐの押下は無視する
   const [openedAt] = useState(() => Date.now());
   const onBackdrop = () => { if (Date.now() - openedAt > 500) onClose(); };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // Esc で閉じる・Tab を中で回す・閉じたら開いたボタンへフォーカスを戻す
+  const dialogRef = useDialog<HTMLDivElement>(onClose);
   const t = subjectTime(s);
   const url = subjectUrl(s);
   const dayChanged = !!(s.timeChanged || s.periodMoved);
@@ -407,6 +405,8 @@ function ClassPeek({ subject: s, date, from, onClose }: { subject: Subject; date
         transition={{ duration: 0.2 }}
       />
       <motion.div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="class-peek-title"
