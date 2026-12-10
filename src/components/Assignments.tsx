@@ -21,6 +21,7 @@ import DOMPurify from 'dompurify';
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { useUserProfile } from '../hooks/useUserProfile';
 import { useLmsEvents } from '../hooks/useLmsEvents';
+import { useListKeys } from '../hooks/useListKeys';
 import { useDbAssignments, useDbSubjects, useLmsStatuses } from '../hooks/useAssignmentSources';
 import { withLmsToken } from '../lib/lms';
 import { assignCmidFromUrl } from '../lib/assignSubmit';
@@ -479,6 +480,10 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     officialOnly: isAdminMode && userRole === 'admin',
   }), [assignments, lmsEvents, dbSubjects, subject, isAdminMode, userRole, lmsStatuses]);
 
+  // 一覧のキー操作：j / k で移る、Enter で開く、x で完了、n で追加（入力中は効かない）
+  // 読み込み中は追加の欄の関数がまだないので、n を効かせない
+  useListKeys({ onNew: loading ? undefined : () => openNewFormForView() });
+
   if (loading) return <PageSkeleton rows={4} />;
 
   const isOfficialMode = isAdminMode && userRole === 'admin';
@@ -548,6 +553,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
       <button
         type="button"
         onClick={() => handleCheck(assignment)}
+        data-row-toggle
         disabled={lockedDone}
         aria-pressed={isDone}
         aria-label={lockedDone ? tr.assignments.lmsSubmittedAria(title) : isDone ? tr.assignments.markPendingAria(title) : tr.assignments.markDoneAria(title)}
@@ -613,6 +619,9 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     return (
       <motion.li
         key={key}
+        // j / k で移れるように（useListKeys）
+        data-list-row
+        tabIndex={-1}
         layout="position"
         exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.25 } }}
         transition={{ layout: { duration: 0.3, ease: 'easeOut' } }}

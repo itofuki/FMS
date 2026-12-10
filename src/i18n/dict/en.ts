@@ -953,6 +953,11 @@ export const en: Dict = {
       help: 'Show this list',
       palette: 'Find and run a screen or action by name',
       close: 'Close a dialog or menu',
+      next: 'Assignments: next one',
+      prev: 'Assignments: previous one',
+      open: 'Assignments: open',
+      done: 'Assignments: mark done or not done',
+      add: 'Assignments: add one',
     },
   },
   meta: {

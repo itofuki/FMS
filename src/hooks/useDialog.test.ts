@@ -47,12 +47,16 @@ const press = (key: string, init: KeyboardEventInit = {}) =>
   });
 
 let container: HTMLDivElement;
-afterEach(() => container?.remove());
+let root: ReturnType<typeof createRoot>;
+afterEach(() => {
+  act(() => root.unmount());
+  container?.remove();
+});
 
 function mount(onClose = () => {}) {
   container = document.createElement('div');
   document.body.appendChild(container);
-  const root = createRoot(container);
+  root = createRoot(container);
   act(() => root.render(createElement(App, { onClose })));
   return (id: string) => document.getElementById(id) as HTMLElement;
 }
