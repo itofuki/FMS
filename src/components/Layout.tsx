@@ -8,7 +8,7 @@
  * 全体を通した濃い帯（ヘッダー）は置かず、各ページの列の上に見出し（ChapterFrame）を貼り付ける。
  */
 import { useRef, useEffect, useState } from 'react';
-import { Outlet } from "react-router-dom";
+import { Link, Outlet } from "react-router-dom";
 import LocaleLink from "./LocaleLink";
 import LangHead from "./LangHead";
 import LangSwitch from "./LangSwitch";
@@ -95,8 +95,10 @@ function SidebarContent({ links, activeId, onNavigate, closeMenu, compact = fals
     const isNew = unseen.has(link.id);
     return (
       <li key={link.id}>
-        <button
-          onClick={() => handleNavigate(link.id)}
+        {/* 本物のリンク（?tab=…）にして、Ctrl/⌘ + クリックや中クリックで新しいタブに開けるようにする */}
+        <Link
+          to={`?tab=${link.id}`}
+          onClick={closeMenu}
           aria-current={active ? 'page' : undefined}
           title={compact ? link.label : undefined}
           aria-label={compact ? `${link.label}${isNew ? t.layout.newFeature : ''}` : undefined}
@@ -114,7 +116,7 @@ function SidebarContent({ links, activeId, onNavigate, closeMenu, compact = fals
               {isNew && <span className="sr-only">{t.layout.newFeature}</span>}
             </span>
           )}
-        </button>
+        </Link>
       </li>
     );
   };
@@ -427,15 +429,15 @@ export default function Layout() {
               const active = activeChapter === link.id;
               return (
                 <li key={link.id} className="flex-1 flex justify-center">
-                  <button
-                    onClick={() => requestChapter(link.id)}
+                  <Link
+                    to={`?tab=${link.id}`}
                     aria-current={active ? 'page' : undefined}
                     aria-label={`${link.label}${unseen.has(link.id) ? t.layout.newFeature : ''}`}
                     className={`relative w-12 h-12 rounded-full flex items-center justify-center transition-colors ${active ? 'text-accent' : 'text-fg'}`}
                   >
                     {getChapterIcon(link.id, 26, active ? 2.6 : 1.8)}
                     {unseen.has(link.id) && <NewDot className="top-2.5 right-2.5" />}
-                  </button>
+                  </Link>
                 </li>
               );
             })}

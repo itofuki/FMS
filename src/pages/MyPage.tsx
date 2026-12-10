@@ -108,7 +108,10 @@ export default function MyPage() {
   useEffect(() => {
     const tabFromUrl = searchParams.get('tab');
     if (activeChapter && activeChapter !== tabFromUrl) {
-      setSearchParams({ tab: activeChapter }, { replace: true });
+      // 画面を移ったら履歴に残し、ブラウザの戻る・進むで行き来できるようにする。
+      // URL に画面がない・開けない画面だったとき（直したとき）は、履歴を増やさずに置き換える
+      const replace = !tabFromUrl || !chapters.some(c => c.id === tabFromUrl);
+      setSearchParams({ tab: activeChapter }, { replace });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeChapter]);
