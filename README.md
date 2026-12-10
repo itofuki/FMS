@@ -50,6 +50,9 @@ FMSは、学内の施設開放スケジュール（自習室・談話室）、�
 * **Styling**: Tailwind CSS
 * **Hosting**: Vercel
   * `vercel.json` で、URL ごとに返す HTML（トップ・ログインは先に作った HTML、マイページは中身のない HTML、それ以外は 404）と、セキュリティのヘッダー（`X-Content-Type-Options`・`Referrer-Policy`・`X-Frame-Options`・CSP の `frame-ancestors`）を決めている
+  * **一時停止の防止**：Supabase の無料プランは、7 日間使われないと一時停止する。長期休みでも止まらないように、Vercel の Cron が毎日 1 回（日本時間の午前 3 時ごろ）`api/keep-alive.ts` を呼び、DB の関数 `keep_alive()` で DB にアクセスする。最後にアクセスした時刻は `keep_alive` 表に残る
+    * Vercel の環境変数に `CRON_SECRET`（長いランダムな文字列）を入れておく。これがないと Cron から呼べない
+    * 構成の見直し（2026 年 12 月）：Supabase Pro（月 25 ドル）・Neon（毎分の通知で無料枠の計算時間を超える）・Cloudflare（作り直しが大きい）と比べ、無料で手間の小さいこの方法にした
 
 ### テーマ（ライト / ダーク）
 * 設定画面とヘッダーのボタンで「ライト / ダーク」を切り替えられます（端末ごとに保存。未選択のときは端末の設定に合わせて表示）。
