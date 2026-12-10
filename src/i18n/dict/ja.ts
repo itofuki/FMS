@@ -978,6 +978,21 @@ export const ja = {
     willBePost: 'として登録されます',
   },
   /** ページごとの題名（タブに出る）と説明（検索結果に出る） */
+  shortcuts: {
+    title: 'キーボードのショートカット',
+    note: '入力欄にいるあいだは、1 文字のショートカットは効きません。',
+    paletteLabel: 'コマンドパレット',
+    palettePlaceholder: '画面や操作の名前を入れる',
+    paletteHint: '↑↓ で選び、Enter で実行、Esc で閉じる',
+    noResults: '見つかりません',
+    open: (name: string) => `${name}を開く`,
+    showHelp: 'ショートカットの一覧を出す',
+    keys: {
+      help: 'この一覧を出す',
+      palette: '画面や操作を名前で探して実行する',
+      close: 'ダイアログやメニューを閉じる',
+    },
+  },
   meta: {
     description: '時間割・LMS の課題・出席を、ひとつの画面で。授業の前の通知や、締切の確認もできる学生向けのアプリです。',
     title: (page: string) => `${page} | FMS`,
