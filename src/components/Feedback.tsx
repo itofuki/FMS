@@ -1,5 +1,6 @@
 /* src/components/Feedback.tsx */
 
+import { hasFinePointer, modKey } from '../lib/shortcuts';
 import React, { useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import ChapterFrame, { CENTER_PANEL, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
@@ -72,6 +73,9 @@ const Feedback = () => {
               onChange={(e) => setContent(e.currentTarget.value)}
               disabled={isSubmitting}
               aria-label={tr.feedback.title}
+              // パソコンでは開いたらすぐ書けるように（スマホでは勝手にキーボードを出さない）。Ctrl/⌘ + Enter で送信
+              autoFocus={hasFinePointer()}
+              title={tr.feedback.sendShortcut(modKey())}
             />
             <div className="mt-3 flex items-center justify-between gap-3">
               <span className="text-xs text-fg-subtle">{tr.feedback.chars(content.trim().length)}</span>

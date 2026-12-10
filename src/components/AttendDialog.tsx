@@ -5,6 +5,7 @@
  * 送ったあと LMS を読み直して、記録できたかを確かめる。記録できた回は端末に覚えておき「出席済み」と出す。
  * 確かめられないときは出席ページへのリンクを出す（今までどおり LMS で入れられる）。
  */
+import { normalizeTyped } from '../lib/shortcuts';
 import { lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -107,7 +108,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
       sessid = current.session.sessid;
       const r = debug
         ? await debugSubmit(pw.trim())
-        : await submitAttendance(token!, current.session, current.form, { password: pw.trim(), status: status || undefined });
+        : await submitAttendance(token!, current.session, current.form, { password: normalizeTyped(pw), status: status || undefined });
       if (!debug && 'diag' in r) {
         addAttendLog({
           at: new Date().toISOString(), course: target.name, cmid: target.cmid, sessid,

@@ -2,12 +2,14 @@
  * 画面全体のショートカット（dev 共通ルール 9 章）。
  *   ?           : ショートカットの一覧
  *   Ctrl/⌘ + K  : コマンドパレット（入力欄の中でも効く）
+ *   /           : 画面の検索欄へ移る
+ *   Ctrl/⌘ + Enter : 複数行の入力欄で、そのフォームを送信する
  * 一覧とパレットは、開いたときに読み込む（最初の表示を重くしないため）。
  */
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useT } from '../i18n';
 import { useSidebar } from '../contexts/SidebarContext';
-import { isPaletteKey, isPlainKey, type Command } from '../lib/shortcuts';
+import { findSearchInput, isPaletteKey, isPlainKey, isSubmitKey, type Command } from '../lib/shortcuts';
 import type { ShortcutRow } from './ShortcutHelp';
 
 const ShortcutHelp = lazy(() => import('./ShortcutHelp'));
@@ -24,9 +26,18 @@ export default function KeyboardShortcuts({ extraRows = [] }: { extraRows?: Shor
       if (isPaletteKey(e)) {
         e.preventDefault();
         setOpen((o) => (o === 'palette' ? null : 'palette'));
+      } else if (isSubmitKey(e) && e.target instanceof HTMLTextAreaElement && e.target.form) {
+        e.preventDefault();
+        e.target.form.requestSubmit();
       } else if (e.key === '?' && isPlainKey(e)) {
         e.preventDefault();
         setOpen('help');
+      } else if (e.key === '/' && isPlainKey(e)) {
+        const search = findSearchInput();
+        if (!search) return;
+        e.preventDefault();
+        search.focus();
+        search.select();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -49,6 +60,8 @@ export default function KeyboardShortcuts({ extraRows = [] }: { extraRows?: Shor
   const rows: ShortcutRow[] = [
     { keys: ['?'], label: t.shortcuts.keys.help },
     { keys: ['Mod', 'K'], label: t.shortcuts.keys.palette },
+    { keys: ['/'], label: t.shortcuts.keys.search },
+    { keys: ['Mod', 'Enter'], label: t.shortcuts.keys.submit },
     { keys: ['Esc'], label: t.shortcuts.keys.close },
     { keys: ['j'], label: t.shortcuts.keys.next },
     { keys: ['k'], label: t.shortcuts.keys.prev },

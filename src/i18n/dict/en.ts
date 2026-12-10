@@ -428,6 +428,7 @@ export const en: Dict = {
     totpDesc: 'Have your two-step verification code filled in automatically every time you log in.',
   },
   feedback: {
+    sendShortcut: (mod: string) => `${mod} + Enter to send`,
     title: 'Feedback',
     thanks: 'Thank you for your feedback! It has been sent.',
     failed: 'Could not send. Please try again later.',
@@ -952,6 +953,8 @@ export const en: Dict = {
     keys: {
       help: 'Show this list',
       palette: 'Find and run a screen or action by name',
+      search: 'Jump to the search box (where there is one)',
+      submit: 'Send from a multi-line box',
       close: 'Close a dialog or menu',
       next: 'Assignments: next one',
       prev: 'Assignments: previous one',

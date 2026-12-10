@@ -490,6 +490,15 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     lmsStatuses,
     officialOnly: isAdminMode && userRole === 'admin',
   }), [assignments, lmsEvents, dbSubjects, subject, isAdminMode, userRole, lmsStatuses]);
+  // 自分で追加した課題の名前（新しい順・重ならないように）。追加するときの候補に出す
+  const nameHistory = useMemo(() => {
+    const own = unifiedAssignments
+      .filter(a => !a.isLms)
+      .sort((a, b) => b.deadline.localeCompare(a.deadline))
+      .map(a => a.name.trim())
+      .filter(Boolean);
+    return [...new Set(own)].slice(0, 20);
+  }, [unifiedAssignments]);
 
   // 一覧のキー操作：j / k で移る、Enter で開く、x で完了、n で追加（入力中は効かない）
   // 読み込み中は追加の欄の関数がまだないので、n を効かせない
@@ -919,7 +928,11 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
             <Button size="xs" variant="subtle" color="gray" onClick={resetForm} leftSection={<FiX />}>{tr.assignments.close}</Button>
           </div>
           <form onSubmit={handleAddOrUpdateAssignment} className="space-y-2">
-            <TextInput label={tr.assignments.name} placeholder={tr.assignments.namePlaceholder} value={newName} onChange={(e) => setNewName(e.currentTarget.value)} required />
+            {/* 開いたらすぐ名前を入れられるように。前に入れた名前を候補に出す（↓ で選んで Enter） */}
+            <TextInput label={tr.assignments.name} placeholder={tr.assignments.namePlaceholder} value={newName} onChange={(e) => setNewName(e.currentTarget.value)} required data-autofocus autoFocus={!editingId} list="assignment-name-history" autoComplete="off" enterKeyHint="done" />
+            <datalist id="assignment-name-history">
+              {nameHistory.map(n => <option key={n} value={n} />)}
+            </datalist>
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
               {/* 科目。授業に当てはまらない課題は「その他」（科目なしとして保存する）。最初は「その他」 */}
               <Select
@@ -931,7 +944,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
                 searchable
                 nothingFoundMessage={tr.assignments.noSubject}
               />
-              <TextInput label={tr.assignments.url} placeholder="https://example.com" value={newUrl} onChange={(e) => setNewUrl(e.currentTarget.value)} leftSection={<FiLink size={16} />} />
+              <TextInput label={tr.assignments.url} placeholder="https://example.com" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="done" value={newUrl} onChange={(e) => setNewUrl(e.currentTarget.value)} leftSection={<FiLink size={16} />} />
             </SimpleGrid>
             <Group grow>
               <DatePickerInput label={tr.assignments.date} placeholder={tr.assignments.datePlaceholder} value={newDate} onChange={handleDateChange} locale={lang} valueFormat="YYYY/MM/DD" required firstDayOfWeek={0} getDayProps={getDayProps} />

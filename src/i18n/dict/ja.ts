@@ -449,6 +449,7 @@ export const ja = {
   },
   /** ご意見 */
   feedback: {
+    sendShortcut: (mod: string) => `${mod} + Enter で送信`,
     title: 'ご意見・ご要望',
     thanks: '貴重なご意見ありがとうございます！送信が完了しました。',
     failed: '送信に失敗しました。時間をおいて再度お試しください。',
@@ -990,6 +991,8 @@ export const ja = {
     keys: {
       help: 'この一覧を出す',
       palette: '画面や操作を名前で探して実行する',
+      search: '検索欄へ移る（検索欄がある画面）',
+      submit: '複数行の入力欄で送信する',
       close: 'ダイアログやメニューを閉じる',
       next: '課題の一覧：次の課題へ',
       prev: '課題の一覧：前の課題へ',

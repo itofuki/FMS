@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
-import { filterCommands, isPaletteKey, isPlainKey, isTypingTarget, type Command } from './shortcuts';
+import { filterCommands, isPaletteKey, isPlainKey, isSubmitKey, isTypingTarget, normalizeTyped, type Command } from './shortcuts';
 
 const key = (init: KeyboardEventInit & { target?: EventTarget }) => {
   const e = new KeyboardEvent('keydown', init);
@@ -53,5 +53,26 @@ describe('filterCommands', () => {
     expect(filterCommands(commands, ' TIME ').map((c) => c.id)).toEqual(['a']);
     expect(filterCommands(commands, '開く 時間').map((c) => c.id)).toEqual(['a']);
     expect(filterCommands(commands, 'xyz')).toEqual([]);
+  });
+});
+
+describe('isSubmitKey', () => {
+  const k = (o: Partial<KeyboardEvent>) => ({ key: 'Enter', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, ...o });
+  it('Windows などは Ctrl + Enter、Mac は ⌘ + Enter', () => {
+    expect(isSubmitKey(k({ ctrlKey: true }), false)).toBe(true);
+    expect(isSubmitKey(k({ metaKey: true }), true)).toBe(true);
+    expect(isSubmitKey(k({ metaKey: true }), false)).toBe(false);
+  });
+  it('Enter だけ・変換中・Shift 付きでは送らない', () => {
+    expect(isSubmitKey(k({}), false)).toBe(false);
+    expect(isSubmitKey(k({ ctrlKey: true, isComposing: true }), false)).toBe(false);
+    expect(isSubmitKey(k({ ctrlKey: true, shiftKey: true }), false)).toBe(false);
+  });
+});
+
+describe('normalizeTyped', () => {
+  it('全角の英数字を半角にし、前後の空白を除く（大文字・小文字はそのまま）', () => {
+    expect(normalizeTyped('　ｐｐｚｅｑ１２ ')).toBe('ppzeq12');
+    expect(normalizeTyped('ＡｂＣ')).toBe('AbC');
   });
 });
