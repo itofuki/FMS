@@ -27,3 +27,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+# キー操作のテスト（Playwright）の結果
+/test-results/
+/playwright-report/
