@@ -1,0 +1,63 @@
+# DB のバックアップ（#46）
+# Supabase の無料プランにはバックアップがないので、毎日 DB を書き出して保存する。
+# リポジトリは公開なので、書き出したものはパスフレーズで暗号化してから、Actions の成果物として 90 日置く。
+# 必要なシークレット（リポジトリの Settings → Secrets and variables → Actions）:
+#   SUPABASE_DB_URL     … Supabase の「Connect」→ Session pooler の接続文字列（パスワード入り）
+#   BACKUP_PASSPHRASE   … 暗号化のパスフレーズ（長いランダムな文字列。なくすと戻せない）
+# 戻し方は README の「DB のバックアップ」を見る。
+name: DB backup
+
+on:
+  schedule:
+    - cron: '0 20 * * *'  # 毎日 日本時間の 5:00
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Dump and encrypt
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: シークレットがあるか確かめる
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::SUPABASE_DB_URL と BACKUP_PASSPHRASE を設定してください"
+            exit 1
+          fi
+
+      # 本番の DB（PostgreSQL 17）と同じ版の pg_dump を入れる
+      - name: pg_dump 17 を入れる
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      # アプリのデータ（public）・ログインの情報（auth）・ファイルの目録（storage）を書き出す。
+      # ファイルそのもの（画像）は入らない。定期実行の記録（cron・net）も入れない
+      - name: 書き出して暗号化する
+        run: |
+          set -euo pipefail
+          name="fms-db-$(date -u +%Y%m%d-%H%M).dump"
+          /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" \
+            --format=custom --no-owner --no-privileges \
+            --schema=public --schema=auth --schema=storage \
+            --file="$name"
+          ls -lh "$name"
+          gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase-fd 0 --output "$name.gpg" "$name" <<< "$BACKUP_PASSPHRASE"
+          rm "$name"
+          echo "FILE=$name.gpg" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.FILE }}
+          path: ${{ env.FILE }}
+          retention-days: 90
+          compression-level: 0
