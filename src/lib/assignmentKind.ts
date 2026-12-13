@@ -13,7 +13,7 @@ export const kindOf = (a: Pick<UnifiedAssignment, 'isLms' | 'classification'>): 
 
 export const KIND_STYLE: Record<AssignmentKind, { text: string; dot: string }> = {
   official: { text: 'text-accent', dot: 'bg-accent' },
-  private: { text: 'text-violet-600 dark:text-violet-300', dot: 'bg-violet-500 dark:bg-violet-400' },
+  private: { text: 'text-private', dot: 'bg-private-dot' },
 };
 
 /** 種類の名前（言語ごとの辞書の deadline.kinds） */
