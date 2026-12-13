@@ -9,7 +9,7 @@ import AssignmentCalendar from './AssignmentCalendar';
 import { KIND_STYLE, kindLabel, kindOf } from '../lib/assignmentKind';
 import { jstYmd } from '../lib/schedule';
 import { PageSkeleton } from './Skeleton';
-import { FiPlus, FiTrash2, FiInbox, FiTool, FiLink, FiEdit2, FiX, FiInfo, FiRefreshCw, FiPaperclip, FiPlay, FiExternalLink, FiMoreVertical, FiAlertTriangle, FiUpload, FiCheck, FiFilter, FiChevronDown } from 'react-icons/fi';
+import { FiPlus, FiTrash2, FiInbox, FiTool, FiLink, FiEdit2, FiX, FiRefreshCw, FiPaperclip, FiPlay, FiExternalLink, FiMoreVertical, FiUpload, FiCheck, FiFilter, FiChevronDown } from 'react-icons/fi';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import { enUS, ja } from 'date-fns/locale';
 import { TextInput, Select, Button, Group, SimpleGrid, Menu, ActionIcon } from '@mantine/core';
@@ -28,16 +28,16 @@ import { withLmsToken } from '../lib/lms';
 import { deleteWithUndo } from '../lib/undoableDelete';
 import { assignCmidFromUrl } from '../lib/assignSubmit';
 import { DEADLINE_RANGES, deadlineRangeLabel, inDeadlineRange, type DeadlineRange } from '../lib/assignments';
+import {
+mergeAssignments,groupAssignments,assignmentGroupLabel,type AssignmentGroupKey,
+type Assignment,type Subject,type LmsStatus,type UnifiedAssignment,type LmsEvent
+} from '../lib/assignments';
+import { NoticeBar } from './assignments/NoticeBar';
+import { today, OTHER_SUBJECT, formatDateTime, deadlineTag, NOTICE_ACTION_CLASS, GROUP_STYLE, SUMMARY_ORDER, FILTER_STORAGE_KEY, savedDeadlineFilter } from './assignments/helpers';
+import { formatMonthDayWeekday, useLang, useT } from '../i18n';
 // 課題の提出の欄（開いたときだけ読み込む）
 const SubmitPanel = lazy(() => import('./SubmitPanel'));
-import {
-  getDeadlineStatus, mergeAssignments, groupAssignments, assignmentGroupLabel, type AssignmentGroupKey,
-  type Assignment, type Subject, type LmsStatus, type UnifiedAssignment, type LmsEvent,
-} from '../lib/assignments';
-import { dictOf, formatDateTime as formatDateTimeIntl, formatMonthDayWeekday, useLang, useT, type Lang } from '../i18n';
 
-/** 課題の科目の「その他」（科目なしとして保存する） */
-const OTHER_SUBJECT = 'other';
 
 interface AssignmentsProps { subject: Subject[] }
 
@@ -49,83 +49,6 @@ type AssignmentPayload = {
   classification?: 'official' | 'private';
   user_id?: string;
 };
-
-// --- ヘルパー関数 ---
-const formatDateTime = (isoString: string, lang: Lang = 'ja') => {
-  if (!isoString) return '';
-  return lang === 'en' ? formatDateTimeIntl('en', isoString) : format(new Date(isoString), "MM/dd HH:mm");
-};
-const today = new Date();
-today.setHours(0, 0, 0, 0);
-
-
-// 残り時間のタグ（掲示板の「強く買いたい」タグの位置）
-const deadlineTag = (deadline: string, lang: Lang) => {
-  const remaining = new Date(deadline).getTime() - Date.now();
-  const { label } = getDeadlineStatus(deadline, false, new Date(), lang);
-  const text = label.replace(/[()]/g, '');
-  // 控えめな見た目（薄い背景＋色文字＋細い枠＋小さな点）。カードの縁にまたがって載せるので、
-  // 背景には透けない色（*-soft / surface はいずれも不透明）を使う
-  if (remaining < 0) return { label: dictOf(lang).assignments.overdue, className: 'bg-down-soft text-down border-down/50', dot: 'bg-down' };
-  if (remaining <= 24 * 60 * 60 * 1000) return { label: text, className: 'bg-down-soft text-down border-down/40', dot: 'bg-down' };
-  if (remaining <= 3 * 24 * 60 * 60 * 1000) return { label: text, className: 'bg-warn-soft text-warn border-warn/40', dot: 'bg-warn' };
-  return { label: text, className: 'bg-surface text-fg-muted border-line-strong', dot: 'bg-fg-subtle' };
-};
-
-// お知らせの帯（左に色の線とアイコン、要点と補足、右端に操作）
-const NOTICE_STYLE = {
-  info: { box: 'bg-accent-soft border-accent/30', bar: 'bg-accent', icon: 'text-accent' },
-  danger: { box: 'bg-down-soft border-down/30', bar: 'bg-down', icon: 'text-down' },
-} as const;
-const NOTICE_ACTION_CLASS = {
-  info: 'inline-flex items-center justify-center h-9 px-4 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent text-sm font-bold whitespace-nowrap transition-colors',
-  // 赤の塗りボタンはライト・ダークどちらでも白文字が読める red-600 で固定（ダークの --down は明るすぎるため）
-  danger: 'inline-flex items-center justify-center h-9 px-4 rounded-md bg-danger-solid hover:bg-danger-solid-hover text-white text-sm font-bold whitespace-nowrap transition-colors disabled:opacity-60',
-} as const;
-
-function NoticeBar({ tone, title, description, action }: { tone: keyof typeof NOTICE_STYLE; title: string; description: string; action: React.ReactNode }) {
-  const st = NOTICE_STYLE[tone];
-  return (
-    <div role={tone === 'danger' ? 'alert' : 'status'} className={`relative flex flex-col sm:flex-row sm:items-center gap-3 pl-5 pr-4 py-3 rounded-lg border overflow-hidden ${st.box}`}>
-      <span className={`absolute left-0 inset-y-0 w-1 ${st.bar}`} aria-hidden="true" />
-      <div className="flex items-start gap-2.5 flex-1 min-w-0">
-        {tone === 'danger' ? <FiAlertTriangle className={`mt-0.5 flex-shrink-0 ${st.icon}`} size={18} /> : <FiInfo className={`mt-0.5 flex-shrink-0 ${st.icon}`} size={18} />}
-        <div className="min-w-0">
-          <p className="text-[15px] font-bold text-fg">{title}</p>
-          <p className="text-sm text-fg-muted">{description}</p>
-        </div>
-      </div>
-      <div className="flex-shrink-0 self-end sm:self-auto">{action}</div>
-    </div>
-  );
-}
-
-// グループの色。締切が近いほど暖かい色（危ない）、遠いほど寒い色（まだ安全）。緑は「完了」に使う
-//   期限切れ = 赤、24時間以内 = 橙、1週間以内 = 黄、それ以降 = 青（余裕あり）、完了 = 緑
-const GROUP_STYLE: Record<AssignmentGroupKey, { bar: string }> = {
-  overdue: { bar: 'bg-group-overdue' },
-  today: { bar: 'bg-group-today' },
-  week: { bar: 'bg-group-week' },
-  later: { bar: 'bg-group-later' },
-  done: { bar: 'bg-group-done' },
-};
-
-// 進み具合バーの並び（完了したものは除いて、まだの課題だけ）
-const SUMMARY_ORDER: AssignmentGroupKey[] = ['overdue', 'today', 'week', 'later'];
-
-
-// 課題の絞り込みを覚えておく場所
-const FILTER_STORAGE_KEY = 'fms_assignments_filter';
-
-/** 前回選んだ絞り込み（なければ、すべて） */
-function savedDeadlineFilter(): DeadlineRange {
-  try {
-    const saved = localStorage.getItem(FILTER_STORAGE_KEY);
-    return DEADLINE_RANGES.includes(saved as DeadlineRange) ? (saved as DeadlineRange) : 'all';
-  } catch {
-    return 'all';
-  }
-}
 
 const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
   const queryClient = useQueryClient();
