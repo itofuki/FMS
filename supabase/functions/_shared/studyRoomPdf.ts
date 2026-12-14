@@ -80,7 +80,8 @@ export async function extractPdfPage(pdfjs: PdfjsLike, data: Uint8Array): Promis
   type Doc = { getPage(n: number): Promise<Page>; destroy?: () => Promise<void> };
 
   const doc = (await pdfjs.getDocument({
-    data, verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: false,
+    // pdfjs は渡したデータを使い終わると空にする（呼ぶ側があとで保存できるよう、写しを渡す）
+    data: data.slice(), verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: false,
   }).promise) as Doc;
   try {
     const page = await doc.getPage(1);

@@ -43,6 +43,14 @@ describe('時間割 PDF を読む（実物の 15 枚）', () => {
     expect(d.talk_rooms).toEqual(Array(6).fill('-'));
     expect(d.study_rooms).toEqual(Array(6).fill('-'));
   });
+
+  it('読んだあとも、渡した PDF のデータはそのまま残る（あとで Storage に保存するため）', async () => {
+    const data = new Uint8Array(readFileSync(new URL('2026-12-14_2026-12-31.pdf', dir)));
+    const before = data.byteLength;
+    await extractPdfPage(pdfjs as unknown as PdfjsLike, data);
+    expect(data.byteLength).toBe(before);
+    expect(Array.from(data.subarray(0, 5))).toEqual([...'%PDF-'].map(c => c.charCodeAt(0)));
+  });
 });
 
 describe('年度', () => {

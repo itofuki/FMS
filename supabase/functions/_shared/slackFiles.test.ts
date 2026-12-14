@@ -1,0 +1,38 @@
+import { describe, it, expect } from 'vitest';
+import { jstYearMonth, parseArchiveLink, pickStudyRoomPdf } from './slackFiles';
+
+describe('parseArchiveLink', () => {
+  it('Slack のメッセージへのリンクから、チャンネルとタイムスタンプを取り出す', () => {
+    expect(parseArchiveLink('これです <https://example.slack.com/archives/C0ABC123/p1765700000123456>'))
+      .toEqual({ channel: 'C0ABC123', ts: '1765700000.123456' });
+    // 非公開チャンネル（G から始まる）
+    expect(parseArchiveLink('https://example.slack.com/archives/G0XYZ/p1765700000000001?thread_ts=1'))
+      .toEqual({ channel: 'G0XYZ', ts: '1765700000.000001' });
+  });
+
+  it('リンクがなければ null', () => {
+    expect(parseArchiveLink('自習室の時間割です')).toBeNull();
+  });
+});
+
+describe('pickStudyRoomPdf', () => {
+  it('名前に「自習室」が入った PDF を選ぶ（1 つ目でなくてもよい）', () => {
+    const files = [
+      { name: '案内.png', filetype: 'png' },
+      { name: '26年度_自習室案内_12月後半.pdf', filetype: 'pdf' },
+    ];
+    expect(pickStudyRoomPdf(files)?.name).toBe('26年度_自習室案内_12月後半.pdf');
+  });
+
+  it('PDF でないもの・名前に「自習室」がないものは選ばない', () => {
+    expect(pickStudyRoomPdf([{ name: '自習室案内.xlsx', filetype: 'xlsx' }, { name: '時間割.pdf', filetype: 'pdf' }])).toBeNull();
+    expect(pickStudyRoomPdf(undefined)).toBeNull();
+  });
+});
+
+describe('jstYearMonth', () => {
+  it('日本時間で数える（UTC の 3/31 15:00 は日本の 4/1）', () => {
+    expect(jstYearMonth(new Date('2027-03-31T15:00:00Z'))).toEqual({ year: 2027, month: 4 });
+    expect(jstYearMonth(new Date('2027-03-31T14:59:00Z'))).toEqual({ year: 2027, month: 3 });
+  });
+});
