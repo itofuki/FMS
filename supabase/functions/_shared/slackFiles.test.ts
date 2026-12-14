@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { jstYearMonth, parseArchiveLink, pickStudyRoomPdf, shouldHandleRetry } from './slackFiles';
+import { jstYearMonth, mentionsStudyAndTalkRooms, parseArchiveLink, pickStudyRoomPdf, shouldHandleRetry } from './slackFiles';
 
 describe('parseArchiveLink', () => {
   it('Slack のメッセージへのリンクから、チャンネルとタイムスタンプを取り出す', () => {
@@ -50,5 +50,15 @@ describe('shouldHandleRetry', () => {
   it('それ以外の送り直しは処理しない', () => {
     expect(shouldHandleRetry('1', 'http_error')).toBe(false);
     expect(shouldHandleRetry('1', null)).toBe(false);
+  });
+});
+
+describe('mentionsStudyAndTalkRooms', () => {
+  it('「談話室」と「自習室」の両方が入っているときだけ true', () => {
+    expect(mentionsStudyAndTalkRooms('12月後半の談話室・自習室の開放時間です')).toBe(true);
+    expect(mentionsStudyAndTalkRooms('自習室は静かに使ってください')).toBe(false);
+    expect(mentionsStudyAndTalkRooms('談話室の机を移動します')).toBe(false);
+    expect(mentionsStudyAndTalkRooms('')).toBe(false);
+    expect(mentionsStudyAndTalkRooms(undefined)).toBe(false);
   });
 });
