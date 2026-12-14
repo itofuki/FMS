@@ -107,7 +107,7 @@ LMS のトークンはブラウザにしかないため、LMS への問い合わ
 
 ### 処理の詳細
 1. **イベント検知**: Slack に時間割 PDF が投稿される（または、PDF の投稿へのリンクが共有される）と、Edge Function（`slack-schedule-receiver`）が Webhook を受け取ります。リクエストは Slack の署名（`X-Slack-Signature`, `SLACK_SIGNING_SECRET`）で検証し、5分より古いものは拒否します。
-2. **すぐに返事**: Slack は 3 秒以内に返事がないと送り直してくるので、すぐに 200 を返し、残りは裏で続けます（`EdgeRuntime.waitUntil`）。
+2. **すぐに返事**: Slack は 3 秒以内に返事がないと送り直してくるので、すぐに 200 を返し、残りは裏で続けます（`EdgeRuntime.waitUntil`）。しばらく使われていないと起動に 4〜5 秒かかり、最初の 1 回を受け取れないことがあるので、「時間切れ」（`x-slack-retry-reason: http_timeout`）による送り直しは処理します（保存は上書きなので、2 回処理しても結果は同じです）。それ以外の送り直しは無視します。
 3. **PDF取得**: メッセージに付いたファイル、なければリンク先のメッセージ（`conversations.history`）から、名前に「自習室」が入った PDF を探してダウンロードします。
 4. **読み取り**（`supabase/functions/_shared/studyRoomPdf.ts`）:
    * 時間割の PDF は Excel から書き出したもので、文字と線が座標つきで入っています。pdfjs で取り出し、AI を使わずに表を組み立てます。

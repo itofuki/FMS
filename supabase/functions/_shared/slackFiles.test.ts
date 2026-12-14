@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { jstYearMonth, parseArchiveLink, pickStudyRoomPdf } from './slackFiles';
+import { jstYearMonth, parseArchiveLink, pickStudyRoomPdf, shouldHandleRetry } from './slackFiles';
 
 describe('parseArchiveLink', () => {
   it('Slack のメッセージへのリンクから、チャンネルとタイムスタンプを取り出す', () => {
@@ -34,5 +34,21 @@ describe('jstYearMonth', () => {
   it('日本時間で数える（UTC の 3/31 15:00 は日本の 4/1）', () => {
     expect(jstYearMonth(new Date('2027-03-31T15:00:00Z'))).toEqual({ year: 2027, month: 4 });
     expect(jstYearMonth(new Date('2027-03-31T14:59:00Z'))).toEqual({ year: 2027, month: 3 });
+  });
+});
+
+describe('shouldHandleRetry', () => {
+  it('初回は処理する', () => {
+    expect(shouldHandleRetry(null, null)).toBe(true);
+  });
+
+  it('「時間切れ」による送り直しは処理する（起動が遅くて最初の 1 回を受け取れなかったとき）', () => {
+    expect(shouldHandleRetry('1', 'http_timeout')).toBe(true);
+    expect(shouldHandleRetry('3', 'http_timeout')).toBe(true);
+  });
+
+  it('それ以外の送り直しは処理しない', () => {
+    expect(shouldHandleRetry('1', 'http_error')).toBe(false);
+    expect(shouldHandleRetry('1', null)).toBe(false);
   });
 });
