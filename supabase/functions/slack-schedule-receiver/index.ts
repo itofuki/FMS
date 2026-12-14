@@ -34,6 +34,7 @@ type SlackMessageEvent = {
   channel: string;
   ts: string;
   text?: string;
+  blocks?: unknown[];
   files?: SlackFile[];
 };
 
@@ -88,7 +89,8 @@ async function reply(event: SlackMessageEvent, text: string) {
 async function findPdf(event: SlackMessageEvent): Promise<SlackFile | null> {
   let file = pickStudyRoomPdf(event.files);
   if (!file) {
-    const link = parseArchiveLink(event.text ?? "");
+    // ワークフローが貼ったリンクは、本文（text）でなく blocks にだけ入っていることがある
+    const link = parseArchiveLink(event.text ?? "") ?? parseArchiveLink(JSON.stringify(event.blocks ?? []));
     if (!link) return null;
     const history = await slackApi<{ messages?: { files?: SlackFile[] }[] }>("conversations.history", {
       channel: link.channel, latest: link.ts, limit: "1", inclusive: "true",
@@ -166,8 +168,9 @@ Deno.serve(async (req) => {
   if (body.type === "url_verification") return new Response(body.challenge, { status: 200 });
 
   const event = body.event as SlackMessageEvent | undefined;
-  // 新しいメッセージ（ファイル付きを含む）だけを見る。編集・削除などは無視する
-  if (event?.type === "message" && (!event.subtype || event.subtype === "file_share")) {
+  // 新しいメッセージだけを見る（ファイル付き・ワークフローやボットが投稿したものを含む）。編集・削除などは無視する。
+  // この関数の返信は SLACK_USER_TOKEN の持ち主として投稿され、リンクも PDF も含まないので、また動くことはない
+  if (event?.type === "message" && (!event.subtype || event.subtype === "file_share" || event.subtype === "bot_message")) {
     const job = importStudyRoomPdf(event).catch((e) => console.error("🚨 エラー:", e));
     if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(job);
     else await job; // 手元で動かすとき
