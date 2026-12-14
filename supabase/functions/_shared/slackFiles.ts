@@ -23,6 +23,11 @@ export function pickStudyRoomPdf<T extends SlackFile>(files: T[] | undefined): T
   ) ?? null;
 }
 
+/** 本文に「談話室」と「自習室」の両方が入っているか（全体連絡から時間割の投稿だけを選ぶため） */
+export function mentionsStudyAndTalkRooms(text: string | undefined): boolean {
+  return !!text && text.includes('談話室') && text.includes('自習室');
+}
+
 /** 日本時間の今日の年と月 */
 export function jstYearMonth(now: Date = new Date()): { year: number; month: number } {
   const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);

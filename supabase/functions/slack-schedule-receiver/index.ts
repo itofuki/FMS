@@ -6,6 +6,7 @@
  * 1. Slack の署名を確かめる
  * 2. すぐに 200 を返し、残りは裏で続ける（Slack は 3 秒以内に返事がないと送り直してくるため）
  * 3. メッセージに付いた PDF、またはリンク先のメッセージの PDF をダウンロードする
+ *    （リンク先は、本文に「談話室」と「自習室」の両方が入った投稿だけ）
  * 4. 読んで、Storage・schedule_metadata・room_schedules に保存する
  * 5. 結果を、そのメッセージのスレッドに返信する（読めなかったときも知らせる）
  */
@@ -17,7 +18,9 @@ import * as pdfjsWorker from "npm:pdfjs-dist@4.10.38/legacy/build/pdf.worker.mjs
 import {
   extractPdfPage, fiscalYearFromFileName, fiscalYearOf, parseStudyRoomPage, StudyRoomPdfError, type PdfjsLike,
 } from "../_shared/studyRoomPdf.ts";
-import { jstYearMonth, parseArchiveLink, pickStudyRoomPdf, shouldHandleRetry, type SlackFile } from "../_shared/slackFiles.ts";
+import {
+  jstYearMonth, mentionsStudyAndTalkRooms, parseArchiveLink, pickStudyRoomPdf, shouldHandleRetry, type SlackFile,
+} from "../_shared/slackFiles.ts";
 
 (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker;
 
@@ -92,11 +95,16 @@ async function findPdf(event: SlackMessageEvent): Promise<SlackFile | null> {
     // ワークフローが貼ったリンクは、本文（text）でなく blocks にだけ入っていることがある
     const link = parseArchiveLink(event.text ?? "") ?? parseArchiveLink(JSON.stringify(event.blocks ?? []));
     if (!link) return null;
-    const history = await slackApi<{ messages?: { files?: SlackFile[] }[] }>("conversations.history", {
+    const history = await slackApi<{ messages?: { ts?: string; text?: string; files?: SlackFile[] }[] }>("conversations.history", {
       channel: link.channel, latest: link.ts, limit: "1", inclusive: "true",
     });
     if (!history.ok) throw new Error(`リンク先のメッセージを読めませんでした（${history.error}）`);
-    file = pickStudyRoomPdf(history.messages?.[0]?.files);
+    const linked = history.messages?.[0];
+    // スレッドの中の投稿は conversations.history に出てこず、その前の投稿が返る。別のメッセージは読まない
+    if (!linked || linked.ts !== link.ts) return null;
+    // 「談話室」と「自習室」の両方が本文に入った投稿だけを取り込む
+    if (!mentionsStudyAndTalkRooms(linked.text)) return null;
+    file = pickStudyRoomPdf(linked.files);
   }
   // メッセージに付いたファイルは、ダウンロード先が省かれていることがある
   if (file && !file.url_private_download && file.id) {
