@@ -17,7 +17,7 @@ import * as pdfjsWorker from "npm:pdfjs-dist@4.10.38/legacy/build/pdf.worker.mjs
 import {
   extractPdfPage, fiscalYearFromFileName, fiscalYearOf, parseStudyRoomPage, StudyRoomPdfError, type PdfjsLike,
 } from "../_shared/studyRoomPdf.ts";
-import { jstYearMonth, parseArchiveLink, pickStudyRoomPdf, type SlackFile } from "../_shared/slackFiles.ts";
+import { jstYearMonth, parseArchiveLink, pickStudyRoomPdf, shouldHandleRetry, type SlackFile } from "../_shared/slackFiles.ts";
 
 (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker;
 
@@ -157,12 +157,17 @@ async function importStudyRoomPdf(event: SlackMessageEvent) {
 Deno.serve(async (req) => {
   if (req.method === "GET") return new Response("API is running!", { status: 200 });
 
-  // すぐに返事をするので、送り直しは来ないはず。来ても同じ処理を二重にしない
-  if (req.headers.get("x-slack-retry-num")) return new Response("OK", { status: 200 });
-
   const bodyText = await req.text();
   if (!(await verifySlackSignature(req, bodyText))) {
     return new Response("Invalid signature", { status: 401 });
+  }
+
+  // Slack は 3 秒以内に返事がないと送り直してくる。しばらく使われていないと起動に時間がかかり（4〜5 秒）、
+  // 最初の 1 回を受け取れないことがあるので、「時間切れ」による送り直しは処理する。
+  // 保存は上書き（upsert）なので、2 回処理しても結果は同じ（スレッドへの返信が 2 回になることはある）。
+  // それ以外の理由の送り直しは、同じ処理を二重にしないよう無視する
+  if (!shouldHandleRetry(req.headers.get("x-slack-retry-num"), req.headers.get("x-slack-retry-reason"))) {
+    return new Response("OK", { status: 200 });
   }
   const body = JSON.parse(bodyText);
   if (body.type === "url_verification") return new Response(body.challenge, { status: 200 });

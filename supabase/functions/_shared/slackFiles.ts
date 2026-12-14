@@ -28,3 +28,12 @@ export function jstYearMonth(now: Date = new Date()): { year: number; month: num
   const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
   return { year: jst.getUTCFullYear(), month: jst.getUTCMonth() + 1 };
 }
+
+/**
+ * Slack からのリクエストを処理するか。初回は処理する。
+ * 送り直しは、こちらの返事が「時間切れ」（http_timeout）だったときだけ処理する
+ */
+export function shouldHandleRetry(retryNum: string | null, retryReason: string | null): boolean {
+  if (!retryNum) return true;
+  return retryReason === 'http_timeout';
+}
