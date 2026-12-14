@@ -13,7 +13,7 @@ import { GoogleGenerativeAI, SchemaType, type GenerativeModel, type Schema } fro
 import { buildQuizPrompt, normalizeQuizDrafts, QUIZ_MAX_COUNT, type QuizCount, type QuizKind } from "../_shared/quizDraft.ts";
 
 // 問題づくりは、課金していない（請求先のない）Google AI Studio のキーだけで動かす。
-// 無料枠の上限を超えてもエラーになるだけで、請求は起きない。時間割の取り込み用の GEMINI_API_KEY（課金あり）には戻らない
+// 無料枠の上限を超えてもエラーになるだけで、請求は起きない。課金ありのキーには戻らない
 const geminiApiKey = Deno.env.get("GEMINI_QUIZ_API_KEY") ?? "";
 // 無料枠のあるモデルを順に試す（混雑・上限・見つからないときは次へ）。
 // まず Flash（最新）、混んでいれば軽い Flash-Lite（最新）。変えるときは GEMINI_QUIZ_MODEL にカンマ区切りで設定する
