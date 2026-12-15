@@ -71,8 +71,15 @@ type PushData = {
   actionUrls?: Record<string, string>;
 };
 
+/*
+ * 通知の中身が届かなかったときの文。通知の文はふつうサーバーが端末の言語で作って送るので、これは予備。
+ * Service Worker は画面の URL（/ か /en か）を知らないので、ブラウザの言語に合わせる（日本語でなければ英語）
+ */
+const FALLBACK_BODY = { ja: '新しいお知らせがあります', en: 'You have a new notification' };
+const fallbackBody = () => (self.navigator.language?.toLowerCase().startsWith('ja') ? FALLBACK_BODY.ja : FALLBACK_BODY.en);
+
 self.addEventListener('push', (event) => {
-  let data: PushData = { title: 'FMS', body: '新しいお知らせがあります' };
+  let data: PushData = { title: 'FMS', body: fallbackBody() };
 
   if (event.data) {
     try {
