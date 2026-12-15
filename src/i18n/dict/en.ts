@@ -162,6 +162,8 @@ export const en: Dict = {
     note: 'Note',
     openAttendance: 'Open the attendance page',
     periodSuffix: '',
+    breakLabel: (name: string, period: string) => `${name} (${period})`,
+    classTitle: (name: string, room: string, teacher: string) => `${name} (${room} / ${teacher})`,
     changedThisDay: (note: string) => ` · changed this day${note ? ` (${note})` : ''}`,
     timeChangedThisDay: 'Time changed for this day',
     unusualTime: 'Time differs from the usual period',

@@ -173,6 +173,10 @@ export const ja = {
     note: 'メモ',
     openAttendance: '出席ページを開く',
     periodSuffix: '限',
+    /** 休みの名前と期間（「冬休み（12/20〜1/7）」） */
+    breakLabel: (name: string, period: string) => `${name}（${period}）`,
+    /** 週の表の授業のマスの説明（「データベース（301 / 山田）」） */
+    classTitle: (name: string, room: string, teacher: string) => `${name}（${room} / ${teacher}）`,
     changedThisDay: (note: string) => `・この日は変更あり${note ? `（${note}）` : ''}`,
     timeChangedThisDay: 'この日だけ時刻が変更',
     unusualTime: '本来の時限と時刻が違う授業',

@@ -510,7 +510,7 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: 
             <div key={d} className="flex justify-center pb-1 min-w-0">
               <span
                 className={`flex flex-col items-center max-w-full px-2 sm:px-2.5 py-0.5 rounded-full ${d === today ? 'bg-accent-solid text-on-accent' : 'text-fg-muted'}`}
-                title={brk ? `${md} ${brk.name}（${breakPeriodLabel(brk, lang)}）` : undefined}
+                title={brk ? `${md} ${tr.timetable.breakLabel(brk.name, breakPeriodLabel(brk, lang))}` : undefined}
               >
                 <span className="text-sm font-bold leading-tight">{weekdayShort(lang, WEEKDAYS.indexOf(d) + 1)}</span>
                 {/* 日付（休講・補講は日付ごとに変わるため）。休み（長期休み・休校日）の日は、日付の代わりに休みの名前（見出しの高さを変えない） */}
@@ -548,7 +548,7 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: 
                   href={subjectUrl(s) || undefined}
                   target={subjectUrl(s) ? '_blank' : undefined}
                   rel="noopener noreferrer"
-                  title={`${s.name}（${s.classroom} / ${s.teacher}）${changed ? tr.timetable.changedThisDay(s.note ?? '') : ''}`}
+                  title={`${tr.timetable.classTitle(s.name, s.classroom, s.teacher)}${changed ? tr.timetable.changedThisDay(s.note ?? '') : ''}`}
                   // 長押しで詳しい内容を出すので、文字の選択と iPhone のリンクの長押しメニューを止める
                   style={{ WebkitTouchCallout: 'none', transform: pressing === s.id ? 'scale(0.94)' : undefined, transition: 'transform 0.35s ease-out, background-color 0.15s' }}
                   className={`select-none min-h-16 rounded-md sm:rounded-lg px-1 sm:px-2 py-1 sm:py-1.5 flex flex-col justify-center items-stretch gap-0.5 shadow-sm transition-colors ${
@@ -711,7 +711,7 @@ function NextClassCard({ subjects, now, attendance, onShowToday, holiday }: { su
           )}
         </>
       ) : (
-        <p className="mt-2 text-sm text-fg-muted">{holiday && !subjects.length ? `${holiday.name}（${breakPeriodLabel(holiday, lang)}）` : weekdayOf(now) ? (subjects.length ? tr.timetable.classesOver : tr.timetable.noClassToday) : tr.timetable.noClassShort}</p>
+        <p className="mt-2 text-sm text-fg-muted">{holiday && !subjects.length ? tr.timetable.breakLabel(holiday.name, breakPeriodLabel(holiday, lang)) : weekdayOf(now) ? (subjects.length ? tr.timetable.classesOver : tr.timetable.noClassToday) : tr.timetable.noClassShort}</p>
       )}
       {/* 通知の授業が今日の時間割に見つからないとき（時間割の読み込み後）だけ、出席のしかたを選ぶ画面を出す */}
       {attendPrompt && subjects.length > 0 && !promptFound && <AttendPrompt info={attendPrompt} onScan={() => setScanning(true)} onClose={closeAttendPrompt} />}
