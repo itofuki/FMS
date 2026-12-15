@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cmidFromUrl, judgeSubmit, parseAttendanceQr, parseOpenSessions, parseSessionForm } from './attendanceMark';
+import { cmidFromUrl, judgeSubmit, parseAttendanceQr, parseOpenSessions, parseRecordedSessions, parseSessionForm } from './attendanceMark';
 
 // 実際の LMS の出欠画面（受け付け中の回があるとき）の形
 const VIEW = `<div class="attendance_mobile_view_page">
@@ -38,6 +38,21 @@ describe('parseOpenSessions（受け付け中の回を探す）', () => {
   });
   it('受け付け中の回がなければ空', () => {
     expect(parseOpenSessions(VIEW.replace(/<ion-button[\s\S]*?<\/ion-button>/, ''))).toEqual([]);
+  });
+});
+
+describe('parseRecordedSessions（もう記録された回）', () => {
+  // 状態を自動で付ける回は、出欠の画面を読んだ時点で LMS が記録し、ボタンの代わりに状態の文字を出す
+  const recorded = VIEW.replace(/<h3><\/h3>\s*<ion-button[\s\S]*?<\/ion-button>/, '<h3></h3>\n<h3>出席</h3>');
+  it('2 つめの <h3>（状態）があれば、日時と状態を取り出す', () => {
+    expect(parseRecordedSessions(recorded)).toEqual([{ label: '2026/11/25 (水) 12:30PM - 12:50PM', status: '出席' }]);
+    expect(parseOpenSessions(recorded)).toEqual([]);
+  });
+  it('受け付け中（状態が空）の回は入れない', () => {
+    expect(parseRecordedSessions(VIEW)).toEqual([]);
+  });
+  it('グループ名だけがあり、状態が空なら入れない', () => {
+    expect(parseRecordedSessions(VIEW.replace('<h3></h3>', '<h3>A 組</h3>\n<h3></h3>'))).toEqual([]);
   });
 });
 

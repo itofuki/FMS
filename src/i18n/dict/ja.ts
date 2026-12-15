@@ -89,9 +89,7 @@ export const ja = {
     otherSession: 'この QR コードは、この授業のいま受け付けている回のものではありません。',
     legend: '出欠',
     open: '出席受付中',
-    notOpenYet: '出席の受け付け前',
     passwordOpen: '出席パスワード（出席受付中）',
-    passwordNotOpen: '出席パスワード（受け付け前）',
     password: 'パスワード',
     passwordLabel: '出席のパスワード',
     camera: 'カメラで読み取る（QR・パスワード）',
@@ -99,6 +97,9 @@ export const ja = {
     sendingDots: '送信中...',
     send: '出席',
     wrongPassword: 'パスワードが違います',
+    needPassword: 'この授業はパスワードが要ります。入れてから、もう一度押してください',
+    /** 押して LMS を読んだら、受け付け中の回はなく、もう記録されていた（status は LMS の「出席」などの文字） */
+    recorded: (status: string) => `LMS の記録: ${status}`,
     notAccepting: 'まだ出席を受け付けていません',
     unknown: '記録できたか確かめられませんでした。',
     done: '出席済み',
@@ -106,7 +107,7 @@ export const ja = {
     noLms: 'LMS に接続していないため、FMS からは出席を入れられません。',
     checking: '出欠を確かめています...',
     loadFailed: '出欠を読み込めませんでした（LMS のログインが切れている可能性があります）。',
-    closed: '今は出席を受け付けていません。受け付けが始まると、ここにパスワードの欄が出ます（1 分ごとに確かめます）。',
+    closed: '今は出席を受け付けていません。',
   },
   /** コースの詳しい情報 */
   course: {

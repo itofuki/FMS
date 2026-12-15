@@ -91,6 +91,14 @@ const subjectUrl = (s: Subject) => (isPersonal(s) ? '' : courseUrl(s));
 /** 出席を取る時間（開始10分前〜授業中）。この間だけ右の列の出席ボタンを目立たせる */
 const ATTENDANCE_LEAD_MIN = 10;
 
+/** 出席を打てる時間（開始 10 分前〜授業中）か */
+function inAttendWindow(s: Subject, now: Date) {
+  const t = subjectTime(s);
+  if (!t) return false;
+  const state = periodState(t, now);
+  return state === 'current' || (state === 'before' && minutesLeft(t, now) <= ATTENDANCE_LEAD_MIN);
+}
+
 /** 1分ごとに更新される日本時間の「今」 */
 function useNow() {
   const [now, setNow] = useState(nowInJst);
@@ -718,8 +726,9 @@ function NextClassCard({ subjects, now, attendance, onShowToday, holiday }: { su
       {/* 読み取りの画面（通知から来たときは、授業の表示に関係なく開く） */}
       {scanning && (
         <Suspense fallback={null}>
-          {/* 出欠の QR は、今日の授業（出欠ページのあるもの）の中からその回を探して、FMS から出席を送る */}
-          <QrScanner onClose={closeScanner} targets={subjects.filter((x) => x.attendanceId).map(attendTargetOf)} />
+          {/* 出欠の QR は、いま出席を打てる授業（開始 10 分前〜授業中で、出欠ページのあるもの）の中からその回を探して、
+              FMS から出席を送る。出欠の画面は読むだけで出席が付くことがあるので、ほかの授業は読まない */}
+          <QrScanner onClose={closeScanner} targets={subjects.filter((x) => x.attendanceId && inAttendWindow(x, now)).map(attendTargetOf)} />
         </Suspense>
       )}
     </div>
