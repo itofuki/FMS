@@ -1031,6 +1031,17 @@ export const ja = {
     light: 'ライト',
     dark: 'ダーク',
   },
+  whatsNew: {
+    label: '新しい機能',
+    close: '閉じる',
+    closeAria: (title: string) => `お知らせ「${title}」を閉じる`,
+    notices: {
+      qrAttend: {
+        title: 'QR コードで出席できるようになりました',
+        body: '授業で出される出席の QR コードを読み取ると、LMS を開かずにそのまま出席を送れます。授業が始まる 10 分前から、今日の授業の欄（広い画面では右の「授業中」の欄）に出る「QR を読み取る」のボタンから使えます。',
+      },
+    },
+  },
   layout: {
     links: 'リンク',
     newFeature: '（新しい機能があります）',

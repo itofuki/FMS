@@ -2,6 +2,9 @@
  * 新しい機能を足したとき、そのメニューに小さな点を付けて知らせる（開いたら消える）。
  * 機能を足したら WHATS_NEW に 1 行足す。点は足した日から SHOW_DAYS 日だけ出す（古いものは自然に消える）。
  * 見たかどうかは、端末ごとに localStorage に残す（サーバーには送らない）。
+ *
+ * notice を付けたものは、その画面の上に「新しい機能」の説明も出す（更新して初めて開いた人に、何が増えたかが分かるように）。
+ * 点は画面を開くと消えるが、説明は「閉じる」を押すまで（または SHOW_DAYS 日たつまで）残す。
  */
 import { useCallback, useSyncExternalStore } from 'react';
 
@@ -12,30 +15,47 @@ export type WhatsNew = {
   date: string;
   /** 何を足したか（コードを読む人のためのメモ。画面には出さない） */
   title: string;
+  /** 画面の上に出す説明（辞書 whatsNew.notices のキー）。なければ点だけ */
+  notice?: WhatsNewNoticeKey;
 };
+
+/** 説明の文言のキー（辞書 whatsNew.notices と同じ） */
+export type WhatsNewNoticeKey = 'qrAttend';
 
 export const WHATS_NEW: WhatsNew[] = [
   { menuId: 'tips', date: '2026-12-06', title: '便利ガイド: LMS の2段階認証を自動入力する' },
   { menuId: 'test-prep', date: '2026-12-06', title: 'テスト対策: 今日の1問（基本情報技術者試験）' },
+  { menuId: 'timetable', date: '2026-12-15', title: '時間割: 出席の QR コードを読み取って出席する', notice: 'qrAttend' },
 ];
 
 /** 点を出す日数 */
 export const SHOW_DAYS = 30;
 const STORAGE_KEY = 'fms.whatsNewSeen';
 const CHANGE_EVENT = 'fms:whats-new-seen';
+const DISMISS_KEY = 'fms.whatsNewDismissed';
 
 const keyOf = (n: WhatsNew) => `${n.menuId}@${n.date}`;
 
+/** 日付が SHOW_DAYS 日の間に入っているか（まだ先の日付・古いものは false） */
+function isFresh(n: WhatsNew, today: string): boolean {
+  const age = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${n.date}T00:00:00Z`)) / 86400000;
+  return age >= 0 && age < SHOW_DAYS;
+}
+
 /** 点を出すメニューの id（today: YYYY-MM-DD、seen: 見たものの key） */
 export function unseenMenuIds(entries: WhatsNew[], seen: ReadonlySet<string>, today: string): Set<string> {
-  const t = Date.parse(`${today}T00:00:00Z`);
   const ids = new Set<string>();
   for (const n of entries) {
-    const age = (t - Date.parse(`${n.date}T00:00:00Z`)) / 86400000;
-    if (age < 0 || age >= SHOW_DAYS) continue; // まだ先の日付・古いものは出さない
-    if (!seen.has(keyOf(n))) ids.add(n.menuId);
+    if (isFresh(n, today) && !seen.has(keyOf(n))) ids.add(n.menuId);
   }
   return ids;
+}
+
+/** その画面の上に出す説明（閉じていない、SHOW_DAYS 日以内のもの。新しい順） */
+export function noticesFor(entries: WhatsNew[], dismissed: ReadonlySet<string>, menuId: string, today: string): WhatsNew[] {
+  return entries
+    .filter((n) => n.menuId === menuId && n.notice && isFresh(n, today) && !dismissed.has(keyOf(n)))
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
 
 /** そのメニューの新しい機能を、すべて見たことにした key の一覧 */
@@ -48,9 +68,11 @@ export function withMenuSeen(entries: WhatsNew[], seen: ReadonlySet<string>, men
   return next;
 }
 
-function readSeen(): string {
-  try { return localStorage.getItem(STORAGE_KEY) ?? '[]'; } catch { return '[]'; }
+function readKey(key: string): string {
+  try { return localStorage.getItem(key) ?? '[]'; } catch { return '[]'; }
 }
+const readSeen = () => readKey(STORAGE_KEY);
+const readDismissed = () => readKey(DISMISS_KEY);
 const parseSeen = (raw: string): Set<string> => {
   try {
     const v: unknown = JSON.parse(raw);
@@ -83,4 +105,20 @@ export function useWhatsNew() {
     window.dispatchEvent(new Event(CHANGE_EVENT));
   }, []);
   return { unseen, markSeen };
+}
+
+/** その画面に出す「新しい機能」の説明と、閉じる関数 */
+export function useWhatsNewNotices(menuId: string) {
+  const raw = useSyncExternalStore(subscribe, readDismissed, () => '[]');
+  const notices = noticesFor(WHATS_NEW, parseSeen(raw), menuId, todayYmd());
+  const dismiss = useCallback((n: WhatsNew) => {
+    const dismissed = parseSeen(readDismissed());
+    dismissed.add(keyOf(n));
+    // 一覧から消えたものの key は捨てる（たまり続けないように）
+    const alive = new Set(WHATS_NEW.map(keyOf));
+    const next = [...dismissed].filter((k) => alive.has(k));
+    try { localStorage.setItem(DISMISS_KEY, JSON.stringify(next)); } catch { /* 保存できなくても困らない */ }
+    window.dispatchEvent(new Event(CHANGE_EVENT));
+  }, []);
+  return { notices, dismiss };
 }
