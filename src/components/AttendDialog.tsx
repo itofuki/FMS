@@ -229,7 +229,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
               label={t.whatsNew.label}
               title={t.whatsNew.notices.qrAttend.title}
               body={t.whatsNew.notices.qrAttend.body}
-              closeLabel={t.whatsNew.gotIt}
+              closeLabel={t.whatsNew.close}
               onClose={qrNotice.dismiss}
             />
           )}

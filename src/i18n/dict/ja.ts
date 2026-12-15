@@ -146,7 +146,6 @@ export const ja = {
     title: '時間割',
     lunch: '昼休み',
     break: '休み',
-    cancel: '休講',
     change: '変更',
     extra: '補講',
     temporary: '臨時',
@@ -1033,7 +1032,7 @@ export const ja = {
   },
   whatsNew: {
     label: '新しい機能',
-    gotIt: 'わかった',
+    close: '閉じる',
     notices: {
       qrAttend: {
         title: 'QR コードで出席できます',

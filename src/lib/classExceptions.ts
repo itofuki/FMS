@@ -30,16 +30,18 @@ const slotOf = (s: Subject): ClassSlot => ({
 
 /**
  * ある日（date・曜日 day）のいつもの授業に、休みとその日のイレギュラーな授業回を当てはめる（当てはめ方は resolveDay）。
+ * 休講になった授業は、一覧から除く。
  * allSubjects は、補講のコースのいつもの教室・先生を探すのに使う（週のすべての授業）。
  */
 export function applyClassExceptions(
   daySubjects: Subject[], exceptions: ClassException[], date: string, day: Day, allSubjects: Subject[],
   breaks?: SchoolBreak[],
 ): Subject[] {
-  return resolveDay(daySubjects, allSubjects, exceptions, date, breaks, slotOf).map((r): Subject => {
-    if (!isPlaced(r)) return r.kind === 'cancel' ? { ...r.row, status: 'cancel', note: r.note } : { ...r.row };
+  return resolveDay(daySubjects, allSubjects, exceptions, date, breaks, slotOf).flatMap((r): Subject[] => {
+    // 休講の授業は画面に何も出さない（授業前の通知・カレンダー連携と同じ）
+    if (!isPlaced(r)) return r.kind === 'cancel' ? [] : [{ ...r.row }];
     const { slot } = r;
-    return {
+    return [{
       // 臨時授業（course_id が負の数）は「x」で始まる id にする（「-」で区切って読むため、負の数にしない）
       id: slot.courseId < 0 ? `x${-slot.courseId}-${day}-${slot.period}-extra` : `${slot.courseId}-${day}-${slot.period}${r.kind === 'extra' ? '-extra' : ''}`,
       name: slot.name,
@@ -56,6 +58,6 @@ export function applyClassExceptions(
       timeChanged: r.timeChanged,
       // いつもはこの時限にない（時限を動かした・補講）
       periodMoved: r.periodMoved,
-    };
+    }];
   });
 }

@@ -135,7 +135,6 @@ export const en: Dict = {
     title: 'Timetable',
     lunch: 'Lunch break',
     break: 'Break',
-    cancel: 'Cancelled',
     change: 'Changed',
     extra: 'Make-up',
     temporary: 'Extra',
@@ -993,7 +992,7 @@ export const en: Dict = {
   },
   whatsNew: {
     label: 'New',
-    gotIt: 'Got it',
+    close: 'Close',
     notices: {
       qrAttend: {
         title: 'Attend with a QR code',
