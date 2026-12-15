@@ -1,6 +1,7 @@
 /* e2e/fakeSupabase.ts
  * キー操作のテスト（e2e）だけで使う、仮の Supabase。vite.e2e.config.ts で src/lib/supabaseClient と差し替える。
- * 通信はせず、ログイン済みの利用者 1 人と、課題 2 件だけを持つ。
+ * 通信はせず、ログイン済みの利用者 1 人と、課題 2 件だけを持つ。時間割の授業は、テストが window.__e2eTimetable に
+ * 入れたときだけ返す（ふだんは空）。
  * 書き込み（insert・update・upsert・delete）は window.__writes に残し、テストから確かめる。
  */
 type Row = Record<string, unknown>;
@@ -46,7 +47,9 @@ export const supabase = {
     setSession: async () => ({ data: { session }, error: null }),
   },
   from: (table: string) => query(table),
-  rpc: (name: string) => query(name, name === 'get_user_assignments' ? assignments : []),
+  rpc: (name: string) => query(name, name === 'get_user_assignments'
+    ? assignments
+    : name === 'get_effective_timetable' ? ((window as unknown as { __e2eTimetable?: Row[] }).__e2eTimetable ?? []) : []),
   functions: { invoke: async () => ({ data: null, error: null }) },
   storage: { from: () => ({ ...query('storage'), getPublicUrl: () => ({ data: { publicUrl: '' } }) }) },
   channel: () => query('channel'),
