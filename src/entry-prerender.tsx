@@ -9,7 +9,10 @@ import { createStaticHandler, createStaticRouter, StaticRouterProvider } from 'r
 import { AppProviders } from './App';
 import { routes } from './routes';
 import { theme } from './theme';
-import { SITE_URL } from './i18n/lang';
+import { alternateUrls, SITE_URL } from './i18n/lang';
+
+/** その URL の canonical と hreflang（画面の LangHead.tsx と同じ決め方）。HTML に最初から書いておくのに使う */
+export { alternateUrls };
 
 /** その URL（/login・/en/login）の画面の HTML（<div id="root"> の中身） */
 export async function render(path: string): Promise<string> {
