@@ -6,7 +6,7 @@
  * 確かめられないときは出席ページへのリンクを出す（今までどおり LMS で入れられる）。
  */
 import { normalizeTyped } from '../lib/shortcuts';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { FiCamera, FiCheckCircle, FiExternalLink } from 'react-icons/fi';
@@ -18,6 +18,8 @@ import { addAttendLog } from '../lib/attendanceLog';
 import { useOpenAttendance, type AttendTarget } from '../hooks/useOpenAttendance';
 import { useDialog } from '../hooks/useDialog';
 import { useT } from '../i18n';
+import { useWhatsNewNotice } from '../lib/whatsNew';
+import Coachmark from './Coachmark';
 
 /** FMS から出席を入れた日（出欠ページごと）。同じ日に開き直しても「出席済み」と出す */
 const doneKey = (cmid: number) => `fms_attended_${cmid}`;
@@ -74,6 +76,10 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
   const [sentSessid, setSentSessid] = useState<number | null>(() => (isDebugAttend() ? null : readDone(target.cmid)));
   // カメラ（QR・黒板のパスワード）を開いているか
   const [readingText, setReadingText] = useState(false);
+  // QR コードで出席できることを、カメラのボタンを囲んで知らせる（新しい機能のうちだけ）
+  const qrNotice = useWhatsNewNotice('qrAttend');
+  const [cameraEl, setCameraEl] = useState<HTMLButtonElement | null>(null);
+  const coachId = useId();
   const textScanner = readingText && (
     <Suspense fallback={null}>
       <TextScanner
@@ -190,8 +196,16 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
             ) : (
               <span className="flex-1 pl-2 text-sm font-semibold text-accent">{t.attend.open}</span>
             )}
-            {/* カメラ（QR コードも黒板のパスワードも、ここから読む） */}
-            <button type="button" onClick={() => setReadingText(true)} aria-label={t.attend.camera} title={t.attend.camera} className="w-8 h-8 flex-shrink-0 rounded-md flex items-center justify-center text-fg-muted hover:bg-surface-3 transition-colors">
+            {/* カメラ（QR コードも黒板のパスワードも、ここから読む）。新しい機能のうちは、囲んで吹き出しで知らせる */}
+            <button
+              ref={setCameraEl}
+              type="button"
+              onClick={() => { setReadingText(true); qrNotice.dismiss(); }}
+              aria-label={t.attend.camera}
+              aria-describedby={qrNotice.active ? coachId : undefined}
+              title={t.attend.camera}
+              className="w-8 h-8 flex-shrink-0 rounded-md flex items-center justify-center text-fg-muted hover:bg-surface-3 transition-colors"
+            >
               <FiCamera size={17} aria-hidden="true" />
             </button>
             <button
@@ -208,6 +222,17 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
           {error === 'otherSession' && <p className="mt-1 text-xs font-semibold text-down">{otherSessionText}</p>}
           {error === 'unknown' && <p className="mt-1 text-xs font-semibold text-down">{t.attend.unknown} <LmsLink url={target.url} /></p>}
           {textScanner}
+          {qrNotice.active && !readingText && (
+            <Coachmark
+              anchor={cameraEl}
+              id={coachId}
+              label={t.whatsNew.label}
+              title={t.whatsNew.notices.qrAttend.title}
+              body={t.whatsNew.notices.qrAttend.body}
+              closeLabel={t.whatsNew.gotIt}
+              onClose={qrNotice.dismiss}
+            />
+          )}
         </form>
       );
     }

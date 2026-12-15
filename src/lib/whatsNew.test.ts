@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { noticesFor, unseenMenuIds, withMenuSeen, type WhatsNew } from './whatsNew';
+import { activeNotice, unseenMenuIds, withMenuSeen, type WhatsNew } from './whatsNew';
 
 const entries: WhatsNew[] = [
   { menuId: 'tips', date: '2026-12-06', title: 'a' },
@@ -30,22 +30,22 @@ describe('新しい機能の点', () => {
   });
 });
 
-describe('新しい機能の説明', () => {
+describe('ボタンの近くの説明', () => {
   const list: WhatsNew[] = [
     { menuId: 'timetable', date: '2026-12-15', title: 'qr', notice: 'qrAttend' },
     { menuId: 'timetable', date: '2026-12-01', title: 'dot only' },
-    { menuId: 'tips', date: '2026-12-15', title: 'other', notice: 'qrAttend' },
   ];
-  it('その画面の、説明の付いたものだけを出す', () => {
-    expect(noticesFor(list, new Set(), 'timetable', '2026-12-15').map((n) => n.title)).toEqual(['qr']);
+  it('説明の付いたものを出す', () => {
+    expect(activeNotice(list, new Set(), 'qrAttend', '2026-12-15')?.title).toBe('qr');
   });
-  it('閉じたもの・30 日たったものは出さない', () => {
-    expect(noticesFor(list, new Set(['timetable@2026-12-15']), 'timetable', '2026-12-15')).toEqual([]);
-    expect(noticesFor(list, new Set(), 'timetable', '2027-01-14')).toEqual([]);
+  it('閉じたもの・30 日たったもの・まだ先の日付のものは出さない', () => {
+    expect(activeNotice(list, new Set(['timetable@2026-12-15']), 'qrAttend', '2026-12-15')).toBeNull();
+    expect(activeNotice(list, new Set(), 'qrAttend', '2027-01-14')).toBeNull();
+    expect(activeNotice(list, new Set(), 'qrAttend', '2026-12-14')).toBeNull();
   });
   it('点を消しても（画面を開いても）説明は残る', () => {
     const seen = withMenuSeen(list, new Set(), 'timetable');
     expect(unseenMenuIds(list, seen, '2026-12-15').has('timetable')).toBe(false);
-    expect(noticesFor(list, new Set(), 'timetable', '2026-12-15')).toHaveLength(1);
+    expect(activeNotice(list, new Set(), 'qrAttend', '2026-12-15')).not.toBeNull();
   });
 });

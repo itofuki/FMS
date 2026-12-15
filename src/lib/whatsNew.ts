@@ -3,8 +3,9 @@
  * 機能を足したら WHATS_NEW に 1 行足す。点は足した日から SHOW_DAYS 日だけ出す（古いものは自然に消える）。
  * 見たかどうかは、端末ごとに localStorage に残す（サーバーには送らない）。
  *
- * notice を付けたものは、その画面の上に「新しい機能」の説明も出す（更新して初めて開いた人に、何が増えたかが分かるように）。
- * 点は画面を開くと消えるが、説明は「閉じる」を押すまで（または SHOW_DAYS 日たつまで）残す。
+ * notice を付けたものは、その機能のボタンを囲んで、すぐ近くに吹き出しで説明も出す（components/Coachmark.tsx）。
+ * 更新して初めて使う人に、何が増えたか・どこを押せばよいかが分かるように。
+ * 点は画面を開くと消えるが、吹き出しは「わかった」かそのボタンを押すまで（または SHOW_DAYS 日たつまで）残す。
  */
 import { useCallback, useSyncExternalStore } from 'react';
 
@@ -15,7 +16,7 @@ export type WhatsNew = {
   date: string;
   /** 何を足したか（コードを読む人のためのメモ。画面には出さない） */
   title: string;
-  /** 画面の上に出す説明（辞書 whatsNew.notices のキー）。なければ点だけ */
+  /** ボタンの近くに出す説明（辞書 whatsNew.notices のキー）。なければ点だけ */
   notice?: WhatsNewNoticeKey;
 };
 
@@ -51,11 +52,9 @@ export function unseenMenuIds(entries: WhatsNew[], seen: ReadonlySet<string>, to
   return ids;
 }
 
-/** その画面の上に出す説明（閉じていない、SHOW_DAYS 日以内のもの。新しい順） */
-export function noticesFor(entries: WhatsNew[], dismissed: ReadonlySet<string>, menuId: string, today: string): WhatsNew[] {
-  return entries
-    .filter((n) => n.menuId === menuId && n.notice && isFresh(n, today) && !dismissed.has(keyOf(n)))
-    .sort((a, b) => b.date.localeCompare(a.date));
+/** その説明（notice）を出すか（閉じていない、SHOW_DAYS 日以内のものがあれば、その行） */
+export function activeNotice(entries: WhatsNew[], dismissed: ReadonlySet<string>, notice: WhatsNewNoticeKey, today: string): WhatsNew | null {
+  return entries.find((n) => n.notice === notice && isFresh(n, today) && !dismissed.has(keyOf(n))) ?? null;
 }
 
 /** そのメニューの新しい機能を、すべて見たことにした key の一覧 */
@@ -107,18 +106,20 @@ export function useWhatsNew() {
   return { unseen, markSeen };
 }
 
-/** その画面に出す「新しい機能」の説明と、閉じる関数 */
-export function useWhatsNewNotices(menuId: string) {
+/** ボタンの近くに出す説明を出すかどうかと、閉じる（もう出さない）関数 */
+export function useWhatsNewNotice(notice: WhatsNewNoticeKey) {
   const raw = useSyncExternalStore(subscribe, readDismissed, () => '[]');
-  const notices = noticesFor(WHATS_NEW, parseSeen(raw), menuId, todayYmd());
-  const dismiss = useCallback((n: WhatsNew) => {
+  const active = activeNotice(WHATS_NEW, parseSeen(raw), notice, todayYmd()) !== null;
+  const dismiss = useCallback(() => {
     const dismissed = parseSeen(readDismissed());
-    dismissed.add(keyOf(n));
+    const entry = activeNotice(WHATS_NEW, dismissed, notice, todayYmd());
+    if (!entry) return;
+    dismissed.add(keyOf(entry));
     // 一覧から消えたものの key は捨てる（たまり続けないように）
     const alive = new Set(WHATS_NEW.map(keyOf));
     const next = [...dismissed].filter((k) => alive.has(k));
     try { localStorage.setItem(DISMISS_KEY, JSON.stringify(next)); } catch { /* 保存できなくても困らない */ }
     window.dispatchEvent(new Event(CHANGE_EVENT));
-  }, []);
-  return { notices, dismiss };
+  }, [notice]);
+  return { active, dismiss };
 }

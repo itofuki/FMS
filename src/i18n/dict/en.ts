@@ -993,12 +993,11 @@ export const en: Dict = {
   },
   whatsNew: {
     label: 'New',
-    close: 'Close',
-    closeAria: (title: string) => `Close the notice "${title}"`,
+    gotIt: 'Got it',
     notices: {
       qrAttend: {
-        title: 'You can now mark attendance with a QR code',
-        body: 'Scan the attendance QR code shown in class to mark your attendance without opening the LMS. From 10 minutes before class starts, use the "Scan QR code" button in today\'s class (on wide screens, in the "In class" box on the right).',
+        title: 'Attend with a QR code',
+        body: 'Tap the camera to scan it.',
       },
     },
   },
