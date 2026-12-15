@@ -282,7 +282,6 @@ export default function MyPage() {
 
       // 開始5分前 〜 5分後 の間に開いた場合
       if (now >= openTime && now <= closeTime && !openedSubjects.includes(subject.id)) {
-        console.log(`${subject.name} のLMSページを開きます...`);
         const dbId = subject.id.split('-')[0];
         
         // ★ attendanceIdの有無によってURLを分岐

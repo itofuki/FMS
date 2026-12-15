@@ -173,7 +173,7 @@ function ExceptionBadge({ status, compact = false, personal = false }: { status:
   const map = {
     change: { label: tr.timetable.change, cls: 'bg-warn-soft text-warn border-warn/40' },
     // 補講は青（大学のポータルなどでよく使われる色）
-    extra: { label: tr.timetable.extra, cls: 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/40' },
+    extra: { label: tr.timetable.extra, cls: 'bg-info-soft text-info border-info-line' },
   }[status];
   return (
     <span className={`flex-shrink-0 inline-flex items-center rounded-full border font-bold whitespace-nowrap ${compact ? 'h-4 px-1.5 text-[10px]' : 'h-5 px-2 text-xs'} ${map.cls}`}>
@@ -553,7 +553,7 @@ function WeekGrid({ weeklySubjects, now, dates, isCurrentWeek = true, breaks }: 
                   style={{ WebkitTouchCallout: 'none', transform: pressing === s.id ? 'scale(0.94)' : undefined, transition: 'transform 0.35s ease-out, background-color 0.15s' }}
                   className={`select-none min-h-16 rounded-md sm:rounded-lg px-1 sm:px-2 py-1 sm:py-1.5 flex flex-col justify-center items-stretch gap-0.5 shadow-sm transition-colors ${
                     // 授業のマスも課題カードと同じ色
-                    isNow ? 'bg-accent-soft ring-2 ring-accent' : 'bg-surface-2 dark:bg-slate-700/80 hover:bg-surface-3 dark:hover:bg-slate-700'
+                    isNow ? 'bg-accent-soft ring-2 ring-accent' : 'bg-slot hover:bg-slot-hover'
                   }`}
                 >
                   {/* いちばん上: 補講のしるしと、本来の時限とずれている授業の時刻（同じ行に並べて段を増やさない）。

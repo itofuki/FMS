@@ -8,9 +8,9 @@ import { supabase } from '../lib/supabaseClient';
 
 /** root が出し入れできるサブメニュー（設定は戻せなくならないよう対象にしない） */
 export const TOGGLEABLE_MENUS = [
-  { id: 'test-prep', label: 'テスト対策' },
-  { id: 'tips', label: '便利ガイド' },
-  { id: 'feedback', label: 'ご意見' },
+  { id: 'test-prep' },
+  { id: 'tips' },
+  { id: 'feedback' },
 ] as const;
 
 /** visible: 項目ごとの表示、order: 項目ごとの並び順（小さいほど上） */

@@ -386,8 +386,8 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
             title={isAdminMode ? tr.quizAdmin.exitAdmin : tr.quizAdmin.adminMode}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-bold transition-colors ${
               isAdminMode
-                ? 'bg-amber-400 border-amber-400 text-slate-900 hover:bg-amber-300'
-                : 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100 dark:bg-amber-400/10 dark:border-amber-400/40 dark:text-amber-300 dark:hover:bg-amber-400/20'
+                ? 'bg-highlight border-highlight text-on-highlight hover:bg-highlight-hover'
+                : 'bg-highlight-soft border-highlight-line text-highlight-fg hover:bg-highlight-soft-hover'
             }`}
           >
             <FiTool size={13} />
@@ -402,7 +402,7 @@ const TestPrep: React.FC<TestPrepProps> = ({ subject }) => {
         title={tr.quiz.title}
         bare={isSubjectList}
         meta={isAdminMode
-          ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400 text-slate-900 text-xs font-bold"><FiTool size={12} />{tr.quizAdmin.adminMode}</span>
+          ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-highlight text-on-highlight text-xs font-bold"><FiTool size={12} />{tr.quizAdmin.adminMode}</span>
           : isSubjectList ? <span>{tr.quiz.deckCountPre}<span className="font-bold text-fg">{decks.length + feDecks.length}</span></span> : undefined}
         actions={userRole === 'admin' && adminToggle}
       >
