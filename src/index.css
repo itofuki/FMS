@@ -41,6 +41,43 @@
   --warn: #b45309;          /* 期限間近・注意 */
   --warn-soft: #fffbeb;
 
+  /* 目立たせる黄色（管理者のモード・お試しの表示）。黄色の上の文字は濃い色にする */
+  --highlight: #fbbf24;
+  --highlight-hover: #fcd34d;
+  --on-highlight: #0f172a;
+  --highlight-soft: #fffbeb;      /* 切り替えボタン（オフ） */
+  --highlight-soft-hover: #fef3c7;
+  --highlight-line: #fcd34d;
+  --highlight-fg: #92400e;
+
+  /* 補講・臨時授業の印（青） */
+  --info: #1d4ed8;
+  --info-soft: #eff6ff;
+  --info-line: #93c5fd;
+
+  /* 取り返しのつかない操作のボタン（削除など） */
+  --danger-solid: #dc2626;
+  --danger-solid-hover: #b91c1c;
+
+  /* 課題のグループの色（締切が近いほど暖かい色。完了は緑） */
+  --group-overdue: #ef4444;
+  --group-today: #f97316;
+  --group-week: #fbbf24;
+  --group-later: #0ea5e9;
+  --group-done: #10b981;
+
+  /* 自分で追加した課題の印（紫） */
+  --private: #7c3aed;
+  --private-dot: #8b5cf6;
+
+  /* 外部リンクのアイコン（Portal・Career） */
+  --brand-portal: #059669;
+  --brand-career: #d97706;
+
+  /* 時間割の授業のマス */
+  --slot: var(--surface-2);
+  --slot-hover: var(--surface-3);
+
 }
 
 /* ダーク: 元デザインのスレート＋シアン。カードは背景（slate-900）より一段明るい slate-800 にして浮き上がらせる */
@@ -72,6 +109,24 @@
   --warn: #fbbf24;
   --warn-soft: #463413;
 
+  --highlight-soft: color-mix(in oklab, #fbbf24 10%, transparent);
+  --highlight-soft-hover: color-mix(in oklab, #fbbf24 20%, transparent);
+  --highlight-line: color-mix(in oklab, #fbbf24 40%, transparent);
+  --highlight-fg: #fcd34d;
+
+  --info: #93c5fd;
+  --info-soft: color-mix(in oklab, #60a5fa 10%, transparent);
+  --info-line: color-mix(in oklab, #60a5fa 40%, transparent);
+
+  --private: #c4b5fd;
+  --private-dot: #a78bfa;
+
+  --brand-portal: #34d399;
+  --brand-career: #fbbf24;
+
+  --slot: color-mix(in oklab, #334155 80%, transparent);
+  --slot-hover: #334155;
+
 }
 
 @theme inline {
@@ -96,6 +151,29 @@
   --color-down-soft: var(--down-soft);
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
+  --color-highlight: var(--highlight);
+  --color-highlight-hover: var(--highlight-hover);
+  --color-on-highlight: var(--on-highlight);
+  --color-highlight-soft: var(--highlight-soft);
+  --color-highlight-soft-hover: var(--highlight-soft-hover);
+  --color-highlight-line: var(--highlight-line);
+  --color-highlight-fg: var(--highlight-fg);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-line: var(--info-line);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-hover: var(--danger-solid-hover);
+  --color-group-overdue: var(--group-overdue);
+  --color-group-today: var(--group-today);
+  --color-group-week: var(--group-week);
+  --color-group-later: var(--group-later);
+  --color-group-done: var(--group-done);
+  --color-private: var(--private);
+  --color-private-dot: var(--private-dot);
+  --color-brand-portal: var(--brand-portal);
+  --color-brand-career: var(--brand-career);
+  --color-slot: var(--slot);
+  --color-slot-hover: var(--slot-hover);
   --font-sans: 'Noto Sans JP', ui-sans-serif, system-ui, sans-serif;
 }
 

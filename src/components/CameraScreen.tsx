@@ -6,8 +6,10 @@
  *   - 下：ライト（使える端末だけ）、actions（「パスワードを撮影」など）
  * 2 本指のピンチで拡大・縮小する（倍率の表示やボタンは出さない）。
  * 読み取ったあとやエラーのときは、カメラの代わりに下から出る面（sheet）に中身を出す。
+ * 映像は、最初のコマが画面いっぱいに描かれてから出す（iPhone の Safari では、映像が小さな四角で
+ * 出ることがあるため。それまでは黒い画面のまま）。映像の縦横が途中で変わったときも、置き直させる。
  */
-import type { ReactNode, Ref } from 'react';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { FiX } from 'react-icons/fi';
 import { MdFlashlightOff, MdFlashlightOn } from 'react-icons/md';
@@ -51,6 +53,29 @@ export default function CameraScreen({
   const t = useT();
   // Esc で閉じる・Tab を中で回す・閉じたら開いたボタンへフォーカスを戻す
   const dialogRef = useDialog<HTMLDivElement>(onClose);
+  // 映像の最初のコマが描かれたか（カメラの画面に戻るたびに、もう一度待つ）
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!camera) { setReady(false); return; }
+    // 知らせが来ない端末でも、黒い画面のままにならないように、少したったら出す
+    const timer = window.setTimeout(() => setReady(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [camera]);
+  // iPhone の Safari は、映像の縦横が途中で変わると（横向き → 縦向きなど）、画面いっぱいに広げ直さず、
+  // 小さな四角のまま出し続けることがある。縦横が変わるたびに、いったん外して置き直させる
+  const refit = (video: HTMLVideoElement) => {
+    video.style.display = 'none';
+    void video.offsetHeight; // ここで並べ直させる
+    video.style.display = '';
+  };
+  const markReady = (video: HTMLVideoElement) => {
+    if (ready || video.videoWidth === 0) return;
+    refit(video);
+    // 最初のコマが描かれたあと、もう 1 回画面を描き直してから出す（大きさが決まってから出すため）
+    const show = () => requestAnimationFrame(() => setReady(true));
+    if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(show);
+    else show();
+  };
   return createPortal(
     <div
       role="dialog"
@@ -69,7 +94,10 @@ export default function CameraScreen({
             ref={videoRef}
             playsInline
             muted
-            className="absolute inset-0 w-full h-full object-cover"
+            onLoadedData={(e) => markReady(e.currentTarget)}
+            onPlaying={(e) => markReady(e.currentTarget)}
+            onResize={(e) => { refit(e.currentTarget); markReady(e.currentTarget); }}
+            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-150 ${ready ? 'opacity-100' : 'opacity-0'}`}
             style={zoom.digital > 1 ? { transform: `scale(${zoom.digital})` } : undefined}
           />
           {frame && (

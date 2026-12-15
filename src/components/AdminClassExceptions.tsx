@@ -52,7 +52,7 @@ type Draft = { id?: number; source?: 'exception' | 'extra'; name: string; course
 const KIND_CLASS: Record<Kind, string> = {
   change: 'bg-warn-soft text-warn border-warn/40',
   cancel: 'bg-down-soft text-down border-down/40',
-  extra: 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/40',
+  extra: 'bg-info-soft text-info border-info-line',
 };
 const hm = (v: string | null) => (v ? v.slice(0, 5) : '');
 /** 期間の日数（両端を含む） */
@@ -60,7 +60,7 @@ const daysOf = (start: string, end: string) =>
   Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000) + 1;
 /** 授業の選択肢のうち「LMS にない授業（臨時授業）」 */
 const TEMP = 'temp';
-const TEMP_CLASS = 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-400/10 dark:text-blue-300 dark:border-blue-400/40';
+const TEMP_CLASS = 'bg-info-soft text-info border-info-line';
 const emptyDraft = (): Draft => ({ name: '', courseId: '', courseCode: '', date: '', periods: [], times: {}, rooms: {}, note: '', nameEn: '', noteEn: '' });
 
 const pad = (n: number) => String(n).padStart(2, '0');

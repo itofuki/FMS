@@ -146,7 +146,6 @@ export const ja = {
     title: '時間割',
     lunch: '昼休み',
     break: '休み',
-    cancel: '休講',
     change: '変更',
     extra: '補講',
     temporary: '臨時',
@@ -174,6 +173,10 @@ export const ja = {
     note: 'メモ',
     openAttendance: '出席ページを開く',
     periodSuffix: '限',
+    /** 休みの名前と期間（「冬休み（12/20〜1/7）」） */
+    breakLabel: (name: string, period: string) => `${name}（${period}）`,
+    /** 週の表の授業のマスの説明（「データベース（301 / 山田）」） */
+    classTitle: (name: string, room: string, teacher: string) => `${name}（${room} / ${teacher}）`,
     changedThisDay: (note: string) => `・この日は変更あり${note ? `（${note}）` : ''}`,
     timeChangedThisDay: 'この日だけ時刻が変更',
     unusualTime: '本来の時限と時刻が違う授業',
@@ -1030,6 +1033,16 @@ export const ja = {
     toLight: 'ライトモードにする',
     light: 'ライト',
     dark: 'ダーク',
+  },
+  whatsNew: {
+    label: '新しい機能',
+    close: '閉じる',
+    notices: {
+      qrAttend: {
+        title: 'QR コードで出席できます',
+        body: 'カメラのマークから読み取れます。',
+      },
+    },
   },
   layout: {
     links: 'リンク',

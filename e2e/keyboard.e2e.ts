@@ -22,14 +22,18 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('メニューを Tab と Enter で開き、ブラウザの戻る・進むで行き来できる', async ({ page }) => {
+  // 題名（タブに出る名前）は、開いている画面の名前になる
+  await expect(page).toHaveTitle('時間割 | FMS');
   const link = page.locator('aside').getByRole('link', { name: '課題' });
   await tabTo(page, link);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/tab=assignments/);
   await expect(page.getByRole('heading', { name: /^課題/ }).first()).toBeVisible();
+  await expect(page).toHaveTitle('課題 | FMS');
 
   await page.goBack();
   await expect.poll(() => tab(page)).toBe('timetable');
+  await expect(page).toHaveTitle('時間割 | FMS');
   await page.goForward();
   await expect.poll(() => tab(page)).toBe('assignments');
 });

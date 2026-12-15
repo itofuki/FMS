@@ -42,8 +42,8 @@ const getChapterIcon = (id: string, size: number = 20, strokeWidth = 2) => {
 
 // 外部サイト。ナビでは文字はほかの項目と同じ色にし、アイコンだけ色を付ける（選択中の項目より目立たないように）
 const EXTERNAL_LINKS = [
-  { href: 'https://portal.nkz.ac.jp/campusweb/top.do', label: 'Portal', iconClass: 'text-emerald-600 dark:text-emerald-400' },
-  { href: 'https://st.uc.career-tasu.jp/top/', label: 'Career', iconClass: 'text-amber-600 dark:text-amber-400' },
+  { href: 'https://portal.nkz.ac.jp/campusweb/top.do', label: 'Portal', iconClass: 'text-brand-portal' },
+  { href: 'https://st.uc.career-tasu.jp/top/', label: 'Career', iconClass: 'text-brand-career' },
 ];
 
 /** 新しい機能があるしるし（アイコンの右上の小さな点。X の新着の点と同じ） */
@@ -250,7 +250,7 @@ function DebugTimeBanner() {
   // 出席のテストは LMS に送らない（帯に「送信なし」と出す）
   const label = [isDebugTime() && t.layout.debugTime, isDebugAttend() && t.layout.debugAttend].filter(Boolean).join(' · ');
   return (
-    <div role="status" className="sticky top-0 z-40 flex items-center justify-center gap-3 px-4 py-1.5 bg-amber-400 text-slate-900 text-xs sm:text-sm font-bold">
+    <div role="status" className="sticky top-0 z-40 flex items-center justify-center gap-3 px-4 py-1.5 bg-highlight text-on-highlight text-xs sm:text-sm font-bold">
       <span>{label}</span>
       <button type="button" onClick={reset} className="underline underline-offset-2 hover:no-underline">{t.layout.reset}</button>
     </div>

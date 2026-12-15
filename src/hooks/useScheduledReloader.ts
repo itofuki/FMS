@@ -58,8 +58,6 @@ export function useScheduledReloader(times: ReloadTime[], shouldDefer?: () => bo
       if (!nextReload) return;
       const delay = nextReload.getTime() - now.getTime();
 
-      console.log(`次のリロードは ${nextReload.toLocaleString()} です。`);
-
       // 3. タイマーをセット（先送り中は一定間隔でリトライする）
       const attemptReload = () => {
         if (shouldDeferRef.current?.()) {
