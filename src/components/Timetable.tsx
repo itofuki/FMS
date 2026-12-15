@@ -13,7 +13,6 @@ import { Link, useSearchParams } from 'react-router-dom';
 import LocaleLink from './LocaleLink';
 import { FiArrowRight, FiExternalLink, FiClock, FiCoffee, FiCheckCircle, FiAlertTriangle, FiMapPin, FiUser, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import { DailyQuestionCard } from './DailyQuestion';
-import WhatsNewNotice from './WhatsNewNotice';
 import ChapterFrame, { CENTER_PANEL, LIST_GROUP, LIST_GROUP_HEADING, PAGE_GRID, SIDE_TITLE, SIDE_WIDGET } from './ChapterFrame';
 import { supabase } from '../lib/supabaseClient';
 import CourseDetail from './CourseDetail';
@@ -1002,8 +1001,6 @@ export const TimetableContainer: React.FC<TimetableContainerProps> = ({
         </div>
         {/* 真ん中の列: 白い 1 枚の面に、今日の授業（区切り線）または週の表 */}
         <div className={CENTER_PANEL}>
-          {/* 新しい機能の説明（QR コードでの出席など）。閉じるまで出す */}
-          <WhatsNewNotice menuId="timetable" className="px-3 pt-3" />
           {lmsIssue && <div className="px-3 pt-3"><LmsIssueNotice issue={lmsIssue} /></div>}
           {showCourses ? (
             <CourseList weeklySubjects={regularWeek} attendance={attendance} assignments={items} />
