@@ -2,19 +2,20 @@
  * 新しい機能のボタンを囲んで、すぐ近くに吹き出しで説明を出す（「ここを押すと○○できます」）。
  * 吹き出しは body の直下に出し、画面に対する位置で置く（右の列の箱などの overflow: hidden で切れないように）。
  * ボタンが見えていないとき（スマホ用・PC 用のどちらかが隠れているとき、画面の外にあるとき）は出さない。
- * フォーカスは奪わない（パスワードの入力のじゃまをしないように）。Esc か「わかった」で閉じる。
+ * フォーカスは奪わない（パスワードの入力のじゃまをしないように）。Esc か右上の ✕ で閉じる。
  */
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { FiX } from 'react-icons/fi';
 
 type Place = { ring: DOMRect; left: number; width: number; arrowX: number; below: boolean; y: number };
 
 /** 吹き出しの幅（px）と、画面の端・ボタンとのすき間 */
-const MAX_WIDTH = 288;
+const MAX_WIDTH = 280;
 const EDGE = 8;
 const GAP = 12;
 /** 下に出せるかの目安にする吹き出しの高さ */
-const EST_HEIGHT = 150;
+const EST_HEIGHT = 90;
 
 function placeOf(el: HTMLElement): Place | null {
   // display: none の中（offsetParent がない）や、画面の外にあるときは出さない
@@ -84,30 +85,31 @@ export default function Coachmark({ anchor, id, label, title, body, closeLabel, 
         className="fixed z-40 pointer-events-none rounded-lg ring-2 ring-accent"
         style={{ left: ring.left - 3, top: ring.top - 3, width: ring.width + 6, height: ring.height + 6 }}
       />
+      {/* よくある吹き出し（白い面・ふち線・影）。右上の ✕ で閉じる */}
       <div
         id={id}
         role="note"
         aria-label={label}
-        className="fixed z-40 rounded-xl bg-accent-solid text-on-accent shadow-lg px-4 pt-3 pb-3 text-sm"
+        className="fixed z-40 rounded-lg border border-line bg-surface dark:bg-surface-2 text-fg shadow-lg pl-3.5 pr-10 py-2.5 text-sm"
         style={{ left: place.left, width: place.width, ...(place.below ? { top: place.y } : { bottom: place.y }) }}
       >
-        {/* ボタンを指す三角 */}
+        {/* ボタンを指す三角（ふち線も吹き出しと続ける） */}
         <span
           aria-hidden="true"
-          className={`absolute w-3 h-3 rotate-45 bg-accent-solid ${place.below ? '-top-1.5' : '-bottom-1.5'}`}
+          className={`absolute w-3 h-3 rotate-45 bg-surface dark:bg-surface-2 border-line ${place.below ? '-top-[7px] border-l border-t' : '-bottom-[7px] border-r border-b'}`}
           style={{ left: place.arrowX - 6 }}
         />
-        <p className="text-[15px] font-bold [word-break:auto-phrase]">{title}</p>
-        <p className="mt-0.5 opacity-95">{body}</p>
-        <div className="mt-2 flex justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 px-4 rounded-full bg-surface text-fg text-[13px] font-bold hover:bg-surface-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-accent"
-          >
-            {closeLabel}
-          </button>
-        </div>
+        <p className="font-bold [word-break:auto-phrase]">{title}</p>
+        <p className="mt-0.5 text-fg-muted [word-break:auto-phrase]">{body}</p>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={closeLabel}
+          title={closeLabel}
+          className="absolute top-1.5 right-1.5 w-8 h-8 rounded-full flex items-center justify-center text-fg-muted hover:bg-surface-3 transition-colors"
+        >
+          <FiX size={16} aria-hidden="true" />
+        </button>
       </div>
     </>,
     document.body,
