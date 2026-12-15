@@ -158,6 +158,21 @@ npm run build   # 型チェック + 本番ビルド + OGP（dist/og/ja.png・en.
 deno check supabase/functions/*/index.ts   # Edge Functions の型チェック（任意。CI でも実行）
 ```
 
+#### DB のバックアップ
+Supabase の無料プランにはバックアップがないので、GitHub Actions（`.github/workflows/backup.yml`）が毎日 日本時間の 5:00 に DB を書き出す。
+* 書き出すもの：`public`（アプリのデータ）・`auth`（ログインの情報）・`storage`（ファイルの目録）。画像などのファイルそのものは入らない
+* リポジトリは公開なので、パスフレーズで暗号化（AES256）してから、Actions の成果物として 90 日置く
+* 必要なシークレット：`SUPABASE_DB_URL`（Supabase の「Connect」→ Session pooler の接続文字列）、`BACKUP_PASSPHRASE`（なくすと戻せないので、別の場所にも控えておく）
+* 手で動かす：Actions の「DB backup」→「Run workflow」
+* 戻し方：
+  ```bash
+  gh run download <実行の番号> -n <成果物の名前>          # Actions の画面からも落とせる
+  gpg --decrypt fms-db-….dump.gpg > fms.dump            # パスフレーズを聞かれる
+  pg_restore --list fms.dump | head                      # 中身を確かめる
+  pg_restore --dbname "<戻す先の接続文字列>" --no-owner --no-privileges --clean --if-exists fms.dump
+  ```
+  本番に戻す前に、まず新しいプロジェクトや手元の DB に戻して、中身を確かめる
+
 #### データベース（マイグレーション）
 ```bash
 npx supabase db push --linked   # supabase/migrations の未適用分を本番に反映（--linked を付けて本番を指定）
