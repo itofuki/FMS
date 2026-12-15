@@ -1,0 +1,28 @@
+# 部品の更新を、週 1 回まとめて PR にする（#47）
+# 小さな更新（minor・patch）は 1 本にまとめ、大きな版の更新（major）は部品ごとに別の PR にする。
+# マージの前に、CI（lint・テスト・キー操作のテスト・ビルド）とプレビューが通ることを確かめる。
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: Asia/Tokyo
+    groups:
+      actions:
+        patterns: ['*']
