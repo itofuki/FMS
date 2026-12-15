@@ -80,7 +80,7 @@ const NOTICE_STYLE = {
 const NOTICE_ACTION_CLASS = {
   info: 'inline-flex items-center justify-center h-9 px-4 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent text-sm font-bold whitespace-nowrap transition-colors',
   // 赤の塗りボタンはライト・ダークどちらでも白文字が読める red-600 で固定（ダークの --down は明るすぎるため）
-  danger: 'inline-flex items-center justify-center h-9 px-4 rounded-md bg-red-600 hover:bg-red-700 text-white text-sm font-bold whitespace-nowrap transition-colors disabled:opacity-60',
+  danger: 'inline-flex items-center justify-center h-9 px-4 rounded-md bg-danger-solid hover:bg-danger-solid-hover text-white text-sm font-bold whitespace-nowrap transition-colors disabled:opacity-60',
 } as const;
 
 function NoticeBar({ tone, title, description, action }: { tone: keyof typeof NOTICE_STYLE; title: string; description: string; action: React.ReactNode }) {
@@ -103,11 +103,11 @@ function NoticeBar({ tone, title, description, action }: { tone: keyof typeof NO
 // グループの色。締切が近いほど暖かい色（危ない）、遠いほど寒い色（まだ安全）。緑は「完了」に使う
 //   期限切れ = 赤、24時間以内 = 橙、1週間以内 = 黄、それ以降 = 青（余裕あり）、完了 = 緑
 const GROUP_STYLE: Record<AssignmentGroupKey, { bar: string }> = {
-  overdue: { bar: 'bg-red-500' },
-  today: { bar: 'bg-orange-500' },
-  week: { bar: 'bg-amber-400' },
-  later: { bar: 'bg-sky-500' },
-  done: { bar: 'bg-emerald-500' },
+  overdue: { bar: 'bg-group-overdue' },
+  today: { bar: 'bg-group-today' },
+  week: { bar: 'bg-group-week' },
+  later: { bar: 'bg-group-later' },
+  done: { bar: 'bg-group-done' },
 };
 
 // 進み具合バーの並び（完了したものは除いて、まだの課題だけ）
@@ -848,8 +848,8 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
           title={isAdminMode ? tr.assignments.exitAdmin : tr.assignments.admin}
           className={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-md border text-sm font-bold transition-colors ${
             isAdminMode
-              ? 'bg-amber-400 border-amber-400 text-slate-900 hover:bg-amber-300'
-              : 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100 dark:bg-amber-400/10 dark:border-amber-400/40 dark:text-amber-300 dark:hover:bg-amber-400/20'
+              ? 'bg-highlight border-highlight text-on-highlight hover:bg-highlight-hover'
+              : 'bg-highlight-soft border-highlight-line text-highlight-fg hover:bg-highlight-soft-hover'
           }`}
         >
           <FiTool size={15} />
@@ -878,7 +878,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     <ChapterFrame
       title={tr.assignments.title}
       meta={isAdminMode
-        ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400 text-slate-900 text-xs font-bold whitespace-nowrap"><FiTool size={12} />{tr.assignments.admin}</span>
+        ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-highlight text-on-highlight text-xs font-bold whitespace-nowrap"><FiTool size={12} />{tr.assignments.admin}</span>
         : (
           <span>
             {tr.assignments.pendingPre}<span className="font-bold text-fg">{pendingCount}</span>{tr.assignments.pendingPost}

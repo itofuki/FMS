@@ -7,6 +7,9 @@ export default defineConfig({
   testDir: 'e2e',
   testMatch: '*.e2e.ts',
   fullyParallel: true,
+  // 手元では同時に動かす数を 2 つまでにする（パソコンが重いと、開発用のサーバーの最初の読み込みが遅れて時間切れで落ちるため）。
+  // CI はこれまでどおり（Playwright が決める数）
+  workers: process.env.CI ? undefined : 2,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',

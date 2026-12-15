@@ -13,10 +13,9 @@ const ex = (e: Partial<ClassException>): ClassException => ({
 const day = [subj(1, 1, { startTime: '09:30' }), subj(1, 2), subj(2, 3)];
 
 describe('画面の時間割へのイレギュラーな授業回の当てはめ（1 授業・1 日につき 1 件）', () => {
-  it('休講は消さずに「休講」にする（メモも付ける）', () => {
+  it('休講の授業は一覧から除く（何も出さない）', () => {
     const list = applyClassExceptions(day, [ex({ kind: 'cancel', periods: [2], note: '学会のため' })], '2026-11-25', 'Wed', day);
-    expect(list.map((s) => s.status ?? '-')).toEqual(['-', 'cancel', '-']);
-    expect(list[1].note).toBe('学会のため');
+    expect(list.map((s) => s.period)).toEqual([1, 3]);
   });
 
   it('別の日の登録は当てはめない', () => {
@@ -95,7 +94,6 @@ describe('画面と通知・カレンダー連携で、同じ当てはめにな�
   for (const [label, exs, breaks] of cases) {
     it(label, () => {
       const screen = applyClassExceptions(week.filter((s) => s.wday === 'Wed'), exs, '2026-11-25', 'Wed', week, breaks)
-        .filter((s) => s.status !== 'cancel')
         .map((s) => [Number(s.id.replace(/^x/, '-').split('-')[0]), s.period, s.classroom, s.startTime ?? null, s.status ?? null]);
       const server = applyExceptionsForDate(rows, exs, '2026-11-25', breaks)
         .map((r) => [r.id, r.period, r.classroom, r.start_time ?? null, r.exception ?? null]);
