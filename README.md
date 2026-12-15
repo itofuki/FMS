@@ -3,7 +3,7 @@
 ## 📖 概要 (Overview)
 FMSは、学内の施設開放スケジュール（自習室・談話室）、個人の時間割、およびLMS（Moodle）の課題を一元管理し、学生のキャンパスライフを効率化するためのWebアプリケーションです。
 
-管理者がSlackに投稿した時間割PDFをAIが自動解析してデータベースに登録する「施設管理機能」に加え、LMS（Moodle）のWeb APIと同期した「課題タスク管理機能」、「テスト対策クイズ」や「自動出席機能」を備えており、学生に必要な情報へのアクセスとタスク管理をシームレスに提供します。
+管理者がSlackに投稿した時間割PDFを自動で読み取ってデータベースに登録する「施設管理機能」に加え、LMS（Moodle）のWeb APIと同期した「課題タスク管理機能」、「テスト対策クイズ」や「自動出席機能」を備えており、学生に必要な情報へのアクセスとタスク管理をシームレスに提供します。
 
 ## ✨ 主な機能 (Features)
 
@@ -37,8 +37,8 @@ FMSは、学内の施設開放スケジュール（自習室・談話室）、�
 
 ### ⚙️ 管理者・システム向け機能
 * **🤖 SlackからのPDF時間割自動取り込みパイプライン**
-  * 管理者が指定のSlackチャンネルに時間割PDFを投稿するだけで、裏側でAI（Gemini 3.1 Pro）が自動で複雑な表組みを読み取り、時限ごとのスケジュールデータとしてデータベースに反映します。
-  * ※AIの視覚的錯覚（ハルシネーション）を防ぐための高度なプロンプトエンジニアリングが組み込まれています。
+  * 管理者が指定のSlackチャンネルに時間割PDFを投稿するだけで、表組み（結合したセルを含む）を読み取り、時限ごとのスケジュールデータとしてデータベースに反映します。
+  * AI は使わず、PDF の中の文字と線の位置から表を組み立てるので、読み違いが起きません。結果は Slack のスレッドに返信します。
 
 ## 🛠 技術スタック (Tech Stack)
 
@@ -65,7 +65,8 @@ FMSは、学内の施設開放スケジュール（自習室・談話室）、�
 * **Serverless Functions**: Supabase Edge Functions (Deno)
 
 ### AI & Integrations / APIs
-* **AI Model**: Google Generative AI（既定 `gemini-3.1-pro-preview`、環境変数 `GEMINI_MODEL` で変更可）
+* **AI Model**: Google Generative AI（テスト対策クイズの作成・出席パスワードの読み取り）
+* **PDF**: pdfjs-dist（自習室の時間割 PDF から文字と線を取り出す）
 * **LMS Integration**: Moodle Web Service API（`moodle_mobile_app` トークン）
 * **Push**: Web Push（VAPID）
 * **External API**: Slack API (Events API, Web API)
@@ -73,7 +74,7 @@ FMSは、学内の施設開放スケジュール（自習室・談話室）、�
 ## 🏗 アーキテクチャ概略 (Architecture)
 
 ### 1. 施設スケジュール同期（自動取り込み）
-`SlackでPDF投稿` -> `Edge Function検知` -> `GeminiによるPDF解析(JSON化)` -> `Supabase DB保存`
+`SlackでPDF投稿` -> `Edge Function検知` -> `PDFの文字と線から表を組み立てる(JSON化)` -> `Supabase DB保存` -> `Slackのスレッドに結果を返信`
 
 ### 2. LMS課題同期 ＆ クライアントキャッシュ
 1. **データ同期**: ブラウザに保存した Moodle トークンを Supabase Edge Function (`fetch-lms-assignments`) に渡し、課題一覧・提出状況・カレンダーの締切イベントを取得。提出済みの課題は差分取得でスキップし、10分ごとにフルリフレッシュします。添付ファイルURLにはトークンを含めず、開く直前にフロントで付与します。
@@ -105,25 +106,22 @@ LMS のトークンはブラウザにしかないため、LMS への問い合わ
 ## 🚀 自習室時間割の自動取り込みシステム (Slack -> Supabase)
 
 ### 処理の詳細
-1. **イベント検知**: Slack上で時間割PDFのリンクが共有されると、Edge FunctionがWebhookを受け取ります。リクエストは Slack の署名（`X-Slack-Signature`, `SLACK_SIGNING_SECRET`）で検証し、5分より古いものは拒否します。
-2. **PDF取得**: Slackの `conversations.history` APIを用いて該当メッセージの添付ファイル情報を取得し、PDFをダウンロードします。
-3. **AI解析 (VLM)**:
-   * 取得したPDFをBase64エンコードし、Geminiモデルに渡します。
-   * 指定した厳格なプロンプトに従い、PDFの表を読み取って時限ごとの配列データ（JSON）に変換します。
-   * ※サーバー混雑時（503/429エラー）は、Exponential Backoffによる自動リトライを行います。
-4. **出力の検証**: 日付形式・期間内であること・各配列が要素数6の文字列配列であることを検証し、不正な出力はDBに書き込みません。
+1. **イベント検知**: Slack に時間割 PDF が投稿される（または、PDF の投稿へのリンクが共有される）と、Edge Function（`slack-schedule-receiver`）が Webhook を受け取ります。リクエストは Slack の署名（`X-Slack-Signature`, `SLACK_SIGNING_SECRET`）で検証し、5分より古いものは拒否します。
+2. **すぐに返事**: Slack は 3 秒以内に返事がないと送り直してくるので、すぐに 200 を返し、残りは裏で続けます（`EdgeRuntime.waitUntil`）。しばらく使われていないと起動に 4〜5 秒かかり、最初の 1 回を受け取れないことがあるので、「時間切れ」（`x-slack-retry-reason: http_timeout`）による送り直しは処理します（保存は上書きなので、2 回処理しても結果は同じです）。それ以外の送り直しは無視します。
+3. **PDF取得**: メッセージに付いたファイル、なければリンク先のメッセージ（`conversations.history`）から、名前に「自習室」が入った PDF を探してダウンロードします。リンク先は、本文に「談話室」と「自習室」の両方が入った投稿だけを読みます（スレッドの中の投稿は読めません）。
+   * 全体連絡のチャンネルから `#自習室案内` へのリンクは、Slack のワークフロー（トリガー「メッセージが投稿されたとき」、キーワード「自習室」）で貼っています。ワークフローのキーワードは本文にしか当たらず、ファイル名には当たりません。
+4. **読み取り**（`supabase/functions/_shared/studyRoomPdf.ts`）:
+   * 時間割の PDF は Excel から書き出したもので、文字と線が座標つきで入っています。pdfjs で取り出し、AI を使わずに表を組み立てます。
+   * 「1限」〜「6限～」の見出しで列を、「談話室」「自習室」で行を決め、行を通る黒い縦線のない境目は「セルがつながっている」と判断します。部屋番号は、文字が入っているブロックの時限すべてに入れます。
+   * 「談話室」「自習室」の行がない日（終日閉館など）は、すべて `"-"` にします。
+   * 年は年度で決めます（ファイル名の「26年度」、なければ今日の年度。1〜3 月は次の年）。
+   * 形がいつもと違うとき（見出しがそろわない、境目でないところに線がある、部屋の欄が部屋番号の形でない、など）は、何も保存しません。
 5. **データ保存**:
-   * **Storage**: 元のPDFファイルを `studyroom/` バケットにバックアップ保存。
+   * **Storage**: 元のPDFファイルを `images` バケットの `studyroom/` に保存。
    * **Database**: `schedule_metadata`（期間情報）および `room_schedules`（日別の詳細スケジュール）に `upsert` で保存。
+6. **結果の返信**: 取り込めたか、取り込めなかった理由を、そのメッセージのスレッドに返信します（トークンに `chat:write` の権限が必要。なくても取り込みは行います）。
 
-### 🧠 AI解析における工夫（ハルシネーション対策）
-PDFの表組み（特に結合セルや点線を含む複雑なレイアウト）をAIに正確に認識させるため、プロンプトに以下の高度な制御を組み込んでいます。
-* **Micro Chain-of-Thought (`layout` の事前出力)**
-  AIが「空白」や「結合セル」を誤認して配列の要素数がズレる（ハルシネーション）のを防ぐため、各部屋の配列を生成する直前に、一時的な思考プロセスとして `layout: "1-2, 3-5, 6"` のような「列の区切り位置のメモ」を出力させています。これにより、配列の要素数を厳密に「6（1〜6限）」に保ちます。
-* **Few-Shot Prompting（具体例の提示）**
-  「3〜5限が結合されている場合の非対称なレイアウト」や「横線が点線であることの解釈」など、AIが視覚的な錯覚を起こしやすいパターンの正解例（入力と出力のペア）をプロンプト内に直接記述し、決定論的な動作を強制しています。
-* **温度パラメータの固定**
-  解析のブレをなくすため、Gemini APIの `temperature` は `0` に設定しています。
+テストは、実物の PDF（`supabase/functions/_shared/__fixtures__/studyroom/`）と正しい答えで確かめています。
 
 ---
 
@@ -171,12 +169,12 @@ npx supabase db push --linked   # supabase/migrations の未適用分を本番�
 | `fetch-lms-assignments` | Moodle から課題を取得 | あり | なし |
 | `send-push` | Web Push 送信（service_role / 本人あて / admin のみ） | あり | `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` |
 | `notify-scheduler` | 締切リマインダー・授業前通知（pg_cron から毎分） | なし（`x-scheduler-secret` で検証） | `NOTIFY_SCHEDULER_SECRET`, VAPID 3種 |
-| `slack-schedule-receiver` | Slack から時間割PDFを取り込み | なし（Slack署名で検証） | `SLACK_USER_TOKEN`, `SLACK_SIGNING_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`(任意) |
+| `slack-schedule-receiver` | Slack から時間割PDFを取り込み | なし（Slack署名で検証） | `SLACK_USER_TOKEN`（`channels:history`・`files:read`・`chat:write`）, `SLACK_SIGNING_SECRET` |
 | `calendar-feed` | カレンダー購読用の .ics を返す | なし（`calendar_feeds` のトークンで本人を特定） | なし |
 | `lms-login` | LMS の ID とパスワードでログイン（アカウント作成・セッション発行） | なし（LMS で本人確認） | なし |
 
 ```bash
-npx supabase secrets set SLACK_SIGNING_SECRET=... GEMINI_API_KEY=...
+npx supabase secrets set SLACK_SIGNING_SECRET=... GEMINI_QUIZ_API_KEY=...
 npx supabase functions deploy fetch-lms-assignments
 npx supabase functions deploy send-push
 npx supabase functions deploy slack-schedule-receiver   # JWT 検証の有無は supabase/config.toml に記載

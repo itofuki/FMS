@@ -135,7 +135,6 @@ export const en: Dict = {
     title: 'Timetable',
     lunch: 'Lunch break',
     break: 'Break',
-    cancel: 'Cancelled',
     change: 'Changed',
     extra: 'Make-up',
     temporary: 'Extra',
@@ -163,6 +162,8 @@ export const en: Dict = {
     note: 'Note',
     openAttendance: 'Open the attendance page',
     periodSuffix: '',
+    breakLabel: (name: string, period: string) => `${name} (${period})`,
+    classTitle: (name: string, room: string, teacher: string) => `${name} (${room} / ${teacher})`,
     changedThisDay: (note: string) => ` · changed this day${note ? ` (${note})` : ''}`,
     timeChangedThisDay: 'Time changed for this day',
     unusualTime: 'Time differs from the usual period',
@@ -990,6 +991,16 @@ export const en: Dict = {
     toLight: 'Switch to light mode',
     light: 'Light',
     dark: 'Dark',
+  },
+  whatsNew: {
+    label: 'New',
+    close: 'Close',
+    notices: {
+      qrAttend: {
+        title: 'Attend with a QR code',
+        body: 'Tap the camera to scan it.',
+      },
+    },
   },
   layout: {
     links: 'Links',
