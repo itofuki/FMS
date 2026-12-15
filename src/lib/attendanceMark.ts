@@ -5,12 +5,19 @@
  *   3. submitAttendance : アプリと同じ値（cmid・courseid・sessid・status・studentpass）を mobile_view_activity に送る。
  *      送る前・送った返事・送ったあとの画面を見比べて、記録できたかを決める（judgeSubmit）
  * 3 だけが LMS の正式な出欠に書き込む。本人が「送信」を押したときだけ呼ぶ。
+ *
+ * 気をつけること: 1 の出欠の画面（mobile_view_activity）は、読むだけでも出席が付くことがある。
+ * 先生が「状態を自動で付ける」にしていて、パスワードのない回を受け付けている間は、この画面を開いた時点で
+ * LMS が本人の出席（自己記録）を付ける（mod_attendance の classes/output/mobile.php）。
+ * そのため、1 は本人が「出席」を押したときに、その授業の分だけ呼ぶ。裏で自動に呼ばない。
  */
 import { LMS_BASE } from './lms';
 import { parseAttendanceValues, toAttendanceSummary } from './attendance';
 import type { SubmitDiag, ViewState } from './attendanceLog';
 
 export type OpenSession = { cmid: number; courseid: number; sessid: number; timestamp?: number; label: string };
+/** 出欠の画面に出ている、もう記録された回（label: 日時、status: 「出席」などの状態） */
+export type RecordedSession = { label: string; status: string };
 export type SessionForm = { needsPassword: boolean; statuses: { id: string; label: string }[] };
 export type SubmitResult = { ok: true } | { ok: false; reason: 'password' | 'unknown'; message?: string };
 
@@ -50,6 +57,20 @@ export function parseOpenSessions(html: string): OpenSession[] {
   return out;
 }
 
+/** 出欠の画面の HTML から、もう記録された回（状態の文字が出ている回）を取り出す */
+export function parseRecordedSessions(html: string): RecordedSession[] {
+  const out: RecordedSession[] = [];
+  for (const item of html.split(/<ion-item\b/i).slice(1)) {
+    const h2 = item.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
+    if (!h2) continue;
+    // 回ごとに <h3> が 2 つ（グループ名・状態）。状態は 2 つめ
+    const h3s = [...item.matchAll(/<h3[^>]*>([\s\S]*?)<\/h3>/gi)].map((m) => plain(m[1]));
+    const status = h3s.length >= 2 ? h3s[1] : '';
+    if (status) out.push({ label: plain(h2[1]), status });
+  }
+  return out;
+}
+
 /** 入力画面の HTML から、パスワードの欄があるかと、出欠の状態の選択肢を取り出す */
 export function parseSessionForm(html: string): SessionForm {
   const statuses: SessionForm['statuses'] = [];
@@ -62,9 +83,18 @@ export function parseSessionForm(html: string): SessionForm {
   return { needsPassword: /name="studentpass"/.test(html), statuses };
 }
 
-/** いま受け付けている回（なければ空） */
+/**
+ * 出欠の画面を読み、いま受け付けている回と、もう記録された回を返す。
+ * 読むだけでも出席が付くことがある（このファイルの先頭の説明）ので、本人が「出席」を押したときだけ呼ぶ
+ */
+export async function readAttendanceView(token: string, cmid: number, courseid: number): Promise<{ open: OpenSession[]; recorded: RecordedSession[] }> {
+  const html = await getContent(token, 'mobile_view_activity', { cmid, courseid });
+  return { open: parseOpenSessions(html), recorded: parseRecordedSessions(html) };
+}
+
+/** いま受け付けている回（なければ空）。readAttendanceView と同じく、本人が押したときだけ呼ぶ */
 export async function findOpenSessions(token: string, cmid: number, courseid: number): Promise<OpenSession[]> {
-  return parseOpenSessions(await getContent(token, 'mobile_view_activity', { cmid, courseid }));
+  return (await readAttendanceView(token, cmid, courseid)).open;
 }
 
 /** 回の入力画面を読む（読むだけ。出席は送らない） */

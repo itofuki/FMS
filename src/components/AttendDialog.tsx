@@ -12,7 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FiCamera, FiCheckCircle, FiExternalLink } from 'react-icons/fi';
 import { BsQrCodeScan } from 'react-icons/bs';
 import { getLmsSession } from '../lib/lms';
-import { submitAttendance, type AttendanceQr } from '../lib/attendanceMark';
+import { submitAttendance, type AttendanceQr, type RecordedSession } from '../lib/attendanceMark';
 import { debugSubmit, isDebugAttend } from '../lib/debugAttend';
 import { addAttendLog } from '../lib/attendanceLog';
 import { useOpenAttendance, type AttendTarget } from '../hooks/useOpenAttendance';
@@ -64,14 +64,17 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
   const token = getLmsSession()?.token ?? null;
   const t = useT();
   const queryClient = useQueryClient();
-  const open = useOpenAttendance(target, true);
+  // LMS の出欠は自動では読まない（読むだけで出席が付くことがあるため）。「出席」を押したときに読む
+  const open = useOpenAttendance(target);
   const [password, setPassword] = useState(qr?.password ?? '');
   // QR コードで読んだ回（その回のときだけ送る）
   const [qrSessid, setQrSessid] = useState<number | null>(qr?.sessid ?? null);
   const [status, setStatus] = useState('');
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState(() => !isDebugAttend() && readDone(target.cmid) !== null);
-  const [error, setError] = useState<'password' | 'unknown' | 'closed' | 'otherSession' | null>(null);
+  const [error, setError] = useState<'password' | 'needPassword' | 'unknown' | 'closed' | 'otherSession' | null>(null);
+  // 押したときに読んだら、受け付け中の回はなく、もう記録されていた回（LMS が出している状態の文字）
+  const [recorded, setRecorded] = useState<RecordedSession | null>(null);
   // この画面で出席を送れた回（読み直しが終わるまでのあいだも、入力を出さない）
   const [sentSessid, setSentSessid] = useState<number | null>(() => (isDebugAttend() ? null : readDone(target.cmid)));
   // カメラ（QR・黒板のパスワード）を開いているか
@@ -97,13 +100,25 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
     if (!token && !debug) return;
     setSending(true);
     setError(null);
+    setRecorded(null);
     // 不具合の調査用に、LMS に送ったときだけ記録する（パスワードは残さない）
     let sessid: number | null = null;
     try {
-      // 受付前に送ったときは、その場でもう一度確かめる（ちょうど受け付けが始まっていれば、そのまま送る）
-      const current = open.data && open.data.session.sessid !== sentSessid ? open.data : (await open.refetch()).data;
-      if (!current || current.session.sessid === sentSessid) {
-        setError('closed');
+      // 押したときに、その授業の出欠だけを読む（受け付け中の回と入力画面）。
+      // パスワードのない「自動で付く」回は、この読み込みで LMS が出席を付ける（本人が押したので、それでよい）
+      const read = await open.refetch();
+      if (read.isError) throw read.error;
+      const current = read.data;
+      if (!current || !current.session || current.session.sessid === sentSessid) {
+        if (current && !current.session && current.recorded) {
+          // 受け付け中の回はなく、記録された回がある（自動で付いた・前に付けた）: LMS の状態をそのまま出す
+          setRecorded(current.recorded);
+        } else setError('closed');
+        return;
+      }
+      if (current.form.needsPassword && !pw.trim()) {
+        // パスワードの要る回だった（欄はもう出ている）
+        setError('needPassword');
         return;
       }
       if (expectSessid !== null && !debug && current.session.sessid !== expectSessid) {
@@ -143,14 +158,18 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
     }
   };
 
-  // 受け付け中の回があれば入力を出す（同じ日に別の回が開いたときも入れられるように、「出席済み」より優先）
-  const isOpen = !!open.data && open.data.session.sessid !== sentSessid;
-  const form = isOpen ? open.data!.form : { needsPassword: true, statuses: [] as { id: string; label: string }[] };
+  // 押して読んだら受け付け中だった回（同じ日に別の回が開いたときも入れられるように、「出席済み」より優先）
+  const opened = open.data && 'form' in open.data && open.data.session.sessid !== sentSessid ? open.data : null;
+  const isOpen = !!opened;
+  // まだ読んでいないときは、パスワードの欄を出しておく（要らない回でも「出席」は押せる）
+  const form = opened ? opened.form : { needsPassword: true, statuses: [] as { id: string; label: string }[] };
   // 時間割の行の中: 出席の時間帯（10 分前〜授業中）は、受付前でもいつもバーを出す（元の「出席する」と同じ時間帯）。
   // 受付前は色を付けず、送ったときにまだ受け付けていなければそう出す。出席済みなら「出席済み」
-  const showInline = inline && (isOpen || (!done && (!!token || isDebugAttend())));
-  if (isOpen || showInline) {
-    const canSend = (!form.needsPassword || password.trim() !== '') && (form.statuses.length === 0 || status !== '');
+  // 時間割の行の中・下から出る画面のどちらも、LMS に接続していれば入力を出す（読むのは押したとき）
+  const showForm = isOpen || (!done && (!!token || isDebugAttend()));
+  if (showForm) {
+    // まだ読んでいないときは、空でも押せる（パスワードの要らない回のため。要る回なら、読んだあとで入れてもらう）
+    const canSend = !isOpen || ((!form.needsPassword || password.trim() !== '') && (form.statuses.length === 0 || status !== ''));
     const onSubmit = (e: React.FormEvent) => { e.preventDefault(); if (canSend && !sending) submit(); };
     const otherSessionText = t.attend.otherSession;
     // 時間割の行の中: 1 本の入力バー。受付中は点滅する点と色の付いた枠で表す（受付前は灰色の点・灰色の枠）。
@@ -170,7 +189,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
             </fieldset>
           )}
           <div
-            title={isOpen ? `${t.attend.open}${open.data!.session.label ? ` ${open.data!.session.label}` : ''}` : t.attend.notOpenYet}
+            title={opened ? `${t.attend.open}${opened.session.label ? ` ${opened.session.label}` : ''}` : t.attend.passwordLabel}
             // パスワードは半角 10 文字ほどなので、横幅いっぱいにはせず 10 文字とカメラのアイコンが入る幅にとどめる
             className={`flex items-center w-full max-w-[15.5rem] h-10 pl-3 pr-1 rounded-lg border-[1.5px] bg-surface transition-colors focus-within:ring-2 focus-within:ring-accent/30 ${error === 'password' ? 'border-down' : isOpen ? 'border-accent' : 'border-line-strong'}`}
           >
@@ -181,7 +200,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
             {form.needsPassword ? (
               <input
                 type="text"
-                aria-label={isOpen ? t.attend.passwordOpen : t.attend.passwordNotOpen}
+                aria-label={isOpen ? t.attend.passwordOpen : t.attend.passwordLabel}
                 placeholder={t.attend.password}
                 autoComplete="off"
                 autoCapitalize="off"
@@ -218,6 +237,8 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
             </button>
           </div>
           {error === 'password' && <p className="mt-1 text-xs font-semibold text-down">{t.attend.wrongPassword}</p>}
+          {error === 'needPassword' && <p className="mt-1 text-xs font-semibold text-down">{t.attend.needPassword}</p>}
+          {recorded && <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-up"><FiCheckCircle size={13} aria-hidden="true" />{t.attend.recorded(recorded.status)}</p>}
           {error === 'closed' && <p className="mt-1 text-xs font-semibold text-warn">{t.attend.notAccepting}</p>}
           {error === 'otherSession' && <p className="mt-1 text-xs font-semibold text-down">{otherSessionText}</p>}
           {error === 'unknown' && <p className="mt-1 text-xs font-semibold text-down">{t.attend.unknown} <LmsLink url={target.url} /></p>}
@@ -241,11 +262,13 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
         onSubmit={onSubmit}
         className="flex flex-col gap-3"
       >
-        <p className="flex items-center gap-1.5 text-sm font-bold text-accent">
-          <span className="w-2 h-2 rounded-full bg-accent animate-pulse" aria-hidden="true" />
-          {t.attend.open}
-          {open.data?.session.label && <span className="font-normal text-fg-muted tabular-nums">{open.data.session.label.replace(/^\d{4}\/\d{1,2}\/\d{1,2}\s*\([^)]*\)\s*/, '')}</span>}
-        </p>
+        {opened && (
+          <p className="flex items-center gap-1.5 text-sm font-bold text-accent">
+            <span className="w-2 h-2 rounded-full bg-accent animate-pulse" aria-hidden="true" />
+            {t.attend.open}
+            {opened.session.label && <span className="font-normal text-fg-muted tabular-nums">{opened.session.label.replace(/^\d{4}\/\d{1,2}\/\d{1,2}\s*\([^)]*\)\s*/, '')}</span>}
+          </p>
+        )}
         {form.statuses.length > 0 && (
           <fieldset className="flex flex-wrap gap-2">
             <legend className="sr-only">{t.attend.legend}</legend>
@@ -284,6 +307,8 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
           </button>
         </div>
         {error === 'password' && <p className="mt-1.5 text-[13px] font-semibold text-down">{t.attend.wrongPassword}</p>}
+        {error === 'needPassword' && <p className="mt-1.5 text-[13px] font-semibold text-down">{t.attend.needPassword}</p>}
+        {recorded && <p className="mt-1.5 flex items-center gap-1 text-[13px] font-semibold text-up"><FiCheckCircle size={14} aria-hidden="true" />{t.attend.recorded(recorded.status)}</p>}
         {error === 'otherSession' && <p className="mt-1.5 text-[13px] font-semibold text-down">{otherSessionText}</p>}
         {error === 'closed' && <p className="mt-1.5 text-[13px] font-semibold text-warn">{t.attend.notAccepting}</p>}
         {error === 'unknown' && (

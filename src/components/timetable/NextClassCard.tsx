@@ -16,7 +16,7 @@ import { formatHm, focusSubject, minutesLeft, subjectTime, weekdayOf } from '../
 import { useLang, useT } from '../../i18n';
 
 import type { Subject } from './types';
-import { attendTargetOf, ATTENDANCE_LEAD_MIN, attendanceLabel } from './shared';
+import { attendTargetOf, ATTENDANCE_LEAD_MIN, inAttendWindow, attendanceLabel } from './shared';
 
 // QR の読み取り（カメラと ZXing）は、押したときだけ読み込む
 const QrScanner = lazy(() => import('../QrScanner'));
@@ -119,8 +119,9 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
       {/* 読み取りの画面（通知から来たときは、授業の表示に関係なく開く） */}
       {scanning && (
         <Suspense fallback={null}>
-          {/* 出欠の QR は、今日の授業（出欠ページのあるもの）の中からその回を探して、FMS から出席を送る */}
-          <QrScanner onClose={closeScanner} targets={subjects.filter((x) => x.attendanceId).map(attendTargetOf)} />
+          {/* 出欠の QR は、いま出席を打てる授業（開始 10 分前〜授業中で、出欠ページのあるもの）の中からその回を探して、
+              FMS から出席を送る。出欠の画面は読むだけで出席が付くことがあるので、ほかの授業は読まない */}
+          <QrScanner onClose={closeScanner} targets={subjects.filter((x) => x.attendanceId && inAttendWindow(x, now)).map(attendTargetOf)} />
         </Suspense>
       )}
     </div>
