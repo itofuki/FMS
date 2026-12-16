@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { AttendTarget } from '../../hooks/useOpenAttendance';
 import { type AttendanceSummary } from '../../lib/attendance';
-import { nowInJst } from '../../lib/schedule';
+import { attendTimes, nowInJst } from '../../lib/schedule';
 import { currentT, type Dict } from '../../i18n';
 import type { Subject } from './types';
 
@@ -23,6 +23,7 @@ export const attendTargetOf = (s: Subject): AttendTarget => ({
   courseId: Number(s.id.split('-')[0]),
   url: attendanceUrl(s),
   subtitle: `${currentT().common.period(s.period)}${s.classroom ? ` · ${s.classroom}` : ''}`,
+  opensAt: attendTimes(s)?.open,
 });
 /** 授業名を押したときに開くページ（コースのトップ）。臨時授業は LMS にないので空 */
 export const subjectUrl = (s: Subject) => (isPersonal(s) ? '' : courseUrl(s));

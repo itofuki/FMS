@@ -39,15 +39,16 @@ async function watchLms(page: Page, view = recordedView) {
   return calls;
 }
 
-async function openTimetable(page: Page, time = '2026-12-15T11:00:00+09:00') {
+async function openTimetable(page: Page, time = '2026-12-15T11:00:00+09:00', rows: unknown[] = timetable, stored: Record<string, string> = {}) {
   // 既定は火曜の 11:00（2 限の授業中。受付の時間〔10:50〜11:00〕のあと）
   await page.clock.install({ time: new Date(time) });
-  await page.addInitScript((rows) => {
+  await page.addInitScript(({ rows, stored }) => {
     (window as unknown as { __e2eTimetable: unknown }).__e2eTimetable = rows;
     localStorage.setItem('fms_lms_username', 'e2e');
     localStorage.setItem('fms_lms_token', 'e2e-token');
     localStorage.setItem('fms_lms_userid', '1');
-  }, timetable);
+    for (const [k, v] of Object.entries(stored)) localStorage.setItem(k, v);
+  }, { rows, stored });
   await page.goto('/mypage?tab=timetable');
 }
 
@@ -108,4 +109,37 @@ test('開始 5 分前より前は、入力欄を出さない', async ({ page }) 
   // 1 分たつと出る
   await page.clock.runFor(60_000);
   await expect(page.locator('form:visible div[title]').first()).toBeVisible();
+});
+
+test('同じ授業が 3・4 限と続くとき、3 限で出席を入れても、4 限の欄は「出席済み」にせず青く光る', async ({ page }) => {
+  await watchLms(page);
+  // 火曜 3 限（13:20〜14:50）と 4 限（15:00〜16:30）が同じ授業（出欠ページも同じ）
+  const rows = [3, 4].map((period) => ({ ...timetable[0], period }));
+  // 3 限の 13:23 に、FMS から出席を入れた
+  const stored = { [`fms_attended_${CMID}`]: `2026-12-15:9001:${13 * 60 + 23}` };
+
+  // 13:24（3 限の受付の時間）: 3 限の欄は入力欄を出したまま「出席済み」と添え、光らせない
+  await openTimetable(page, '2026-12-15T13:24:00+09:00', rows, stored);
+  const bar = page.locator('form:visible div[title]').first();
+  await expect(bar).toBeVisible();
+  await expect(page.getByText('出席済み').first()).toBeVisible();
+  await expect(bar).not.toHaveClass(/border-accent/);
+
+  // 14:57（4 限の受付の時間）: 4 限の欄は「出席済み」にせず、青く光る
+  await page.clock.runFor(93 * 60_000);
+  await expect(bar).toBeVisible();
+  await expect(bar).toHaveClass(/border-accent/);
+  await expect(page.getByText('出席済み')).toHaveCount(0);
+});
+
+test('もう入れた回で「出席」を押すと、送り直さず「出席済み」と出す', async ({ page }) => {
+  const calls = await watchLms(page, openView);
+  // 2 限の 10:53 に、FMS からこの回（9001）を入れた。LMS は記録したあともボタンを残している
+  await openTimetable(page, '2026-12-15T10:56:00+09:00', timetable, { [`fms_attended_${CMID}`]: `2026-12-15:9001:${10 * 60 + 53}` });
+  await expect(page.getByText('出席済み').first()).toBeVisible();
+  await page.getByRole('textbox', { name: '出席のパスワード' }).first().fill('abc123');
+  await page.getByRole('button', { name: '出席', exact: true }).first().click();
+  await expect(page.getByText('出席済み').first()).toBeVisible();
+  await expect(page.getByText('まだ出席を受け付けていません')).toHaveCount(0);
+  expect(calls).not.toContain('送信');
 });
