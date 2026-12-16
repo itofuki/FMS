@@ -132,7 +132,7 @@ export async function sendTestPush(userId: string) {
 }
 
 /**
- * 授業の 5 分前の通知を、今すぐ試しに送る（本物と同じ見た目・ボタン・開く場所）。
+ * 授業の出席の受付が始まったときの通知を、今すぐ試しに送る（本物と同じ見た目・ボタン・開く場所）。
  * 自分の時間割から、出席ページのある授業（なければ最初の授業）を選んで使う。
  */
 export async function sendClassTestPush(userId: string) {

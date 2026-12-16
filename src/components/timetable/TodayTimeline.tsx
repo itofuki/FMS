@@ -8,10 +8,10 @@ import { AttendForm } from '../AttendDialog';
 import { isDebugAttend } from '../../lib/debugAttend';
 import { breakPeriodLabel, type SchoolBreak } from '../../lib/schoolBreaks';
 import { type AttendanceMap } from '../../hooks/useAttendance';
-import { PERIODS, formatHm, formatMinutes, focusSubject, minutesLeft, periodState, subjectTime, weekdayOf } from '../../lib/schedule';
+import { PERIODS, formatHm, formatMinutes, focusSubject, inAttendWindow, periodState, subjectTime, weekdayOf } from '../../lib/schedule';
 import { type Dict, useLang, useT } from '../../i18n';
 import type { Subject } from './types';
-import { isPersonal, attendTargetOf, subjectUrl, ATTENDANCE_LEAD_MIN } from './shared';
+import { isPersonal, attendTargetOf, subjectUrl } from './shared';
 import { ExceptionBadge } from './badges';
 
 // ------------------------------------------------------------------
@@ -157,14 +157,13 @@ export function TodayTimeline({ subjects, now, attendance, holiday }: { subjects
         const t = subjectTime(s)!;
         const state = periodState(t, now);
         const isFocus = focus?.subject.id === s.id;
-        const left = minutesLeft(t, now);
         const summary = s.attendanceId ? attendance[s.attendanceId] : undefined;
         // 時刻の色（週の表と同じ 2 色）: その日だけ変わった → オレンジ、そもそも本来の時限と違う → アクセント
         const dayChanged = !!(s.timeChanged || s.periodMoved);
         const timeColor = dayChanged ? 'text-warn' : (s.startTime || s.endTime) ? 'text-accent' : '';
-        // 出欠を打てる時間（開始 10 分前〜授業中）
+        // 出欠を打てる時間（受付の始まり〜授業の終わり。受付の時刻は授業ごとで、既定は開始 5 分前から）
         // 出席の見た目を試しているときは、時刻に関係なく次の授業（授業中の授業）に出す
-        const canAttend = isFocus && (state === 'current' || left <= ATTENDANCE_LEAD_MIN || isDebugAttend());
+        const canAttend = isFocus && (inAttendWindow(s, now) || isDebugAttend());
         return (
           <li
             key={s.id}
@@ -225,7 +224,7 @@ export function TodayTimeline({ subjects, now, attendance, holiday }: { subjects
               {/* イレギュラーな授業回のメモ（例: 第5回の振替） */}
               {s.note && <p className="mt-0.5 text-[13px] text-fg-muted">{s.note}</p>}
               {/* スマホ: 出席の操作（広い画面では右の列にある） */}
-              {/* 出席の受け付けが始まると、パスワードの入力バー（QR もその中）がここに出る（1 分ごとに確かめる）。
+              {/* 出席の受付の時間になると、パスワードの入力バー（QR もその中）がここに出る（LMS は「出席」を押したときに読む）。
                   出欠ページのない授業は QR の読み取りだけ */}
               {canAttend && s.attendanceId && <div className="lg:hidden"><AttendForm target={attendTargetOf(s)} inline onScan={startScan} /></div>}
               {canAttend && !s.attendanceId && (

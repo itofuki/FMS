@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { AttendTarget } from '../../hooks/useOpenAttendance';
 import { type AttendanceSummary } from '../../lib/attendance';
-import { minutesLeft, nowInJst, periodState, subjectTime } from '../../lib/schedule';
+import { nowInJst } from '../../lib/schedule';
 import { currentT, type Dict } from '../../i18n';
 import type { Subject } from './types';
 
@@ -26,17 +26,6 @@ export const attendTargetOf = (s: Subject): AttendTarget => ({
 });
 /** 授業名を押したときに開くページ（コースのトップ）。臨時授業は LMS にないので空 */
 export const subjectUrl = (s: Subject) => (isPersonal(s) ? '' : courseUrl(s));
-
-/** 出席を取る時間（開始10分前〜授業中）。この間だけ右の列の出席ボタンを目立たせる */
-export const ATTENDANCE_LEAD_MIN = 10;
-
-/** 出席を打てる時間（開始 10 分前〜授業中）か */
-export function inAttendWindow(s: Subject, now: Date) {
-  const t = subjectTime(s);
-  if (!t) return false;
-  const state = periodState(t, now);
-  return state === 'current' || (state === 'before' && minutesLeft(t, now) <= ATTENDANCE_LEAD_MIN);
-}
 
 /** 1分ごとに更新される日本時間の「今」 */
 export function useNow() {

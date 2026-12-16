@@ -218,7 +218,7 @@ export default function Setting({ onSettingsSaved }: SettingProps) {
     }
   };
 
-  // 授業の 5 分前の通知を試す（「出席ページ」「QR を読み取る」のボタン付き）
+  // 出席の受付が始まったときの通知を試す（「出席ページ」「QR を読み取る」のボタン付き）
   const handleClassTestPush = async () => {
     if (!user) return;
     try {
