@@ -19,7 +19,7 @@ const Feedback = lazy(() => import('../components/Feedback'));
 const Tips = lazy(() => import('../components/Tips'));
 import { PageSkeleton, TimetableSkeleton } from '../components/Skeleton';
 import DeadlineReminderSync from '../components/DeadlineReminderSync';
-import { mondayOf, nowInJst, subjectTime, toYmd, weekdayOf } from '../lib/schedule';
+import { inAttendAcceptance, mondayOf, nowInJst, toYmd, weekdayOf } from '../lib/schedule';
 import { applyClassExceptions, fetchClassExceptions, type ClassException } from '../lib/classExceptions';
 import { fetchSchoolBreaks, type SchoolBreak } from '../lib/schoolBreaks';
 import { useLmsCourseSync } from '../hooks/useLmsCourseSync';
@@ -48,6 +48,9 @@ type TimetableRpcData = {
   /** 管理者が調整した開始・終了の時刻（'HH:MM'）。本来の時限どおりなら null */
   start_time?: string | null;
   end_time?: string | null;
+  /** 出席の受付の始まり・終わり（授業の開始から何分）。既定どおりなら null */
+  attend_open?: number | null;
+  attend_close?: number | null;
 };
 
 // メニューの並び（名前は言語ごとの辞書の menu から）
@@ -229,6 +232,8 @@ export default function MyPage() {
               attendanceId: subject.attendance_id, // ★ RPCから取得した attendance_id を格納
               startTime: subject.start_time ?? null,
               endTime: subject.end_time ?? null,
+              attendOpen: subject.attend_open ?? null,
+              attendClose: subject.attend_close ?? null,
             });
           }
           return acc;
@@ -270,18 +275,8 @@ export default function MyPage() {
     }
 
     todaySubjects.forEach(subject => {
-      // 授業ごとの時刻（管理者が調整していればその時刻）
-      const timeInfo = subjectTime(subject);
-      if (!timeInfo) return;
-
-      const startTime = new Date(now);
-      startTime.setHours(timeInfo.start.h, timeInfo.start.m, 0, 0);
-      
-      const openTime = new Date(startTime.getTime() - 5 * 60 * 1000); // 5分前
-      const closeTime = new Date(startTime.getTime() + 5 * 60 * 1000); // 5分後
-
-      // 開始5分前 〜 5分後 の間に開いた場合
-      if (now >= openTime && now <= closeTime && !openedSubjects.includes(subject.id)) {
+      // 出席の受付の時間（既定は開始 5 分前〜5 分後。授業ごとに変えられる）の間に開いた場合
+      if (inAttendAcceptance(subject, now) && !openedSubjects.includes(subject.id)) {
         const dbId = subject.id.split('-')[0];
         
         // ★ attendanceIdの有無によってURLを分岐

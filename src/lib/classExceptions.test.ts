@@ -39,6 +39,14 @@ describe('画面の時間割へのイレギュラーな授業回の当てはめ�
     expect(list[2].status).toBeUndefined();
   });
 
+  it('変更・補講でも、その授業の出席の受付の時刻（授業ごとの値）を引き継ぐ', () => {
+    const withAttend = [subj(1, 1, { attendOpen: 10, attendClose: 20 }), subj(2, 3)];
+    const changed = applyClassExceptions(withAttend, [ex({ periods: [2] })], '2026-11-25', 'Wed', withAttend);
+    expect(changed.find((s) => s.period === 2)).toMatchObject({ status: 'change', attendOpen: 10, attendClose: 20 });
+    const rows = applyExceptionsForDate([{ id: 1, name: '授業1', wday: 'Wed', period: 1, classroom: '361', attend_open: -10, attend_close: 0 }], [ex({ kind: 'extra', periods: [4] })], '2026-11-25');
+    expect(rows.find((r) => r.period === 4)).toMatchObject({ exception: 'extra', attend_open: -10, attend_close: 0 });
+  });
+
   it('1 件で時限を動かす（1・2 限 → 4 限）', () => {
     const list = applyClassExceptions(day, [ex({ periods: [4] })], '2026-11-25', 'Wed', day);
     expect(list.map((s) => `${s.id.split('-')[0]}-${s.period}`)).toEqual(['2-3', '1-4']);

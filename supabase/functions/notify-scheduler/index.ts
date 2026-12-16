@@ -1,5 +1,5 @@
 // supabase/functions/notify-scheduler/index.ts
-// pg_cron から毎分呼ばれ、課題の締切リマインダーと授業開始前の通知を送る。
+// pg_cron から毎分呼ばれ、課題の締切リマインダーと授業の出席の受付が始まったときの通知を送る。
 // 認証: Supabase の JWT ではなく、共有シークレット（x-scheduler-secret）で検証する。
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { sendToUser } from "../_shared/push.ts";
@@ -74,14 +74,17 @@ async function runDeadlineReminders(supabase: SupabaseClient, now: Date) {
 type TimetableRow = {
   id: number; name: string; wday: string; period: number; classroom: string | null; attendance_id?: number | null;
   start_time?: string | null; end_time?: string | null;
+  /** 出席の受付の始まり・終わり（授業の開始から何分。null なら既定） */
+  attend_open?: number | null; attend_close?: number | null;
 };
 
 async function runClassReminders(supabase: SupabaseClient, now: Date) {
-  // 授業の開始前でなければ、全員の時間割は読まない（本来の時限と、管理者が調整した開始時刻の両方を見る）
+  // 出席の受付の時間でなければ、全員の時間割は読まない
+  // （本来の時限と、管理者が調整した開始時刻・受付の時刻のすべてを見る）
   const { data: shifted, error: shiftedError } = await supabase
     .from("lms_course_defaults")
-    .select("start_time, period_times")
-    .or("start_time.not.is.null,period_times.not.is.null");
+    .select("start_time, period_times, attend_open, attend_close")
+    .or("start_time.not.is.null,period_times.not.is.null,attend_open.not.is.null,attend_close.not.is.null");
   if (shiftedError) throw shiftedError;
   // 今日のイレギュラーな授業回（補講・臨時授業・時刻の変更）の開始時刻も見る
   const today = toJst(now).date;
@@ -101,7 +104,10 @@ async function runClassReminders(supabase: SupabaseClient, now: Date) {
     ...(todayExceptions ?? []).flatMap((r) =>
       Object.values((r.period_times ?? {}) as Record<string, { start?: string }>).map((t) => t?.start ?? null)),
   ];
-  if (!isNearAnyClassStart(now, extraStarts)) return 0;
+  const windows = (shifted ?? [])
+    .filter((r) => r.attend_open != null || r.attend_close != null)
+    .map((r) => ({ open: r.attend_open as number | null, close: r.attend_close as number | null }));
+  if (!isNearAnyClassStart(now, extraStarts, windows)) return 0;
 
   const { data: profiles, error } = await supabase
     .from("profiles")
@@ -137,7 +143,8 @@ async function runClassReminders(supabase: SupabaseClient, now: Date) {
     };
     const todayRows = await rowsFor("ja");
     // 開始時刻は授業ごと（管理者が調整していればその時刻）
-    for (const { row: subject, date, startLabel } of dueClasses(now, todayRows)) {
+    // 受付の時刻は授業ごと（既定は開始 5 分前〜5 分後）。受付が始まったら知らせる
+    for (const { row: subject, date, startLabel, openLabel, closeLabel } of dueClasses(now, todayRows)) {
       if (!(await claim(supabase, user_id, "class", `${date}:${subject.period}`))) continue;
 
       // QR を読み取るボタンはスマホだけ（パソコンのカメラで QR は読まないため）
@@ -148,7 +155,7 @@ async function runClassReminders(supabase: SupabaseClient, now: Date) {
           : (await rowsFor(lang)).find((r) => r.id === subject.id && r.period === subject.period)?.name ?? subject.name;
         return {
           title: t.classTitle(subject.period, name),
-          body: t.classBody(startLabel, subject.classroom),
+          body: t.classBody(openLabel, closeLabel, startLabel, subject.classroom),
           // 本文を押したとき（iPhone は通知にボタンがないので必ずこちら）: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
           // 臨時授業（id が負の数）は LMS にないので、出席ページのリンクは付けない
           url: localeUrl(lang, "/mypage?" + new URLSearchParams({

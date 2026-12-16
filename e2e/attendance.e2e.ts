@@ -39,9 +39,9 @@ async function watchLms(page: Page, view = recordedView) {
   return calls;
 }
 
-async function openTimetable(page: Page) {
-  // 火曜の 11:00（2 限の授業中）
-  await page.clock.install({ time: new Date('2026-12-15T11:00:00+09:00') });
+async function openTimetable(page: Page, time = '2026-12-15T11:00:00+09:00') {
+  // 既定は火曜の 11:00（2 限の授業中。受付の時間〔10:50〜11:00〕のあと）
+  await page.clock.install({ time: new Date(time) });
   await page.addInitScript((rows) => {
     (window as unknown as { __e2eTimetable: unknown }).__e2eTimetable = rows;
     localStorage.setItem('fms_lms_username', 'e2e');
@@ -82,4 +82,30 @@ test('パスワードの要る回: 空で押すと入れるように言い、入
   await send.click();
   await expect(page.getByText('出席済み').first()).toBeVisible();
   expect(calls.filter((m) => m === '送信')).toHaveLength(1);
+});
+
+test('開始 5 分前〜授業の終わりは入力欄を出し、受付の時間（既定は 5 分前〜5 分後）だけ青く光る。LMS は読まない', async ({ page }) => {
+  const calls = await watchLms(page);
+  // 火曜 10:52（2 限の開始 3 分前。受付の時間）
+  await openTimetable(page, '2026-12-15T10:52:00+09:00');
+  const bar = page.locator('form:visible div[title]').first();
+  await expect(bar).toBeVisible();
+  await expect(bar).toHaveClass(/border-accent/);
+
+  // 11:01（受付は終わったが授業中）: 入力欄はそのまま、光らない
+  await page.clock.runFor(9 * 60_000);
+  await expect(bar).toBeVisible();
+  await expect(bar).not.toHaveClass(/border-accent/);
+  expect(calls.filter((m) => m === 'mobile_view_activity')).toEqual([]);
+});
+
+test('開始 5 分前より前は、入力欄を出さない', async ({ page }) => {
+  await watchLms(page);
+  // 火曜 10:49（2 限の開始 6 分前）
+  await openTimetable(page, '2026-12-15T10:49:00+09:00');
+  await expect(page.getByText('ネットワーク').first()).toBeVisible();
+  await expect(page.locator('form:visible div[title]')).toHaveCount(0);
+  // 1 分たつと出る
+  await page.clock.runFor(60_000);
+  await expect(page.locator('form:visible div[title]').first()).toBeVisible();
 });

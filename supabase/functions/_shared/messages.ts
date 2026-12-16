@@ -16,9 +16,10 @@ const ja = {
   deadlineBody: (title: string) => `「${title}」が未完了です。提出済みの場合はFMSを開くと更新されます。`,
   open: "開く",
   close: "閉じる",
-  classTitle: (period: number, name: string) => `まもなく${period}限「${name}」`,
-  classBody: (start: string, room: string | null) =>
-    `${start} 開始${room ? `（${room}）` : ""}。押すと FMS の時間割が開き、パスワードか QR コードで出席できます。`,
+  /** 授業の出席の受付が始まったとき（受付の時刻は授業ごと。既定は開始 5 分前〜5 分後） */
+  classTitle: (period: number, name: string) => `${period}限「${name}」の出席の受付`,
+  classBody: (open: string, close: string, start: string, room: string | null) =>
+    `受付は ${open}〜${close}（${start} 開始${room ? `・${room}` : ""}）。押すと FMS の時間割が開き、パスワードか QR コードで出席できます。`,
   attendPage: "出席ページ",
   scanQr: "QR を読み取る",
   /** カレンダー */
@@ -44,9 +45,9 @@ const en: ServerMessages = {
   deadlineBody: (title) => `“${title}” is not done yet. If you have submitted it, open FMS to update.`,
   open: "Open",
   close: "Close",
-  classTitle: (period, name) => `Period ${period} “${name}” starts soon`,
-  classBody: (start, room) =>
-    `Starts at ${start}${room ? ` (${room})` : ""}. Tap to open your FMS timetable and check in with a password or QR code.`,
+  classTitle: (period, name) => `Check-in open: Period ${period} “${name}”`,
+  classBody: (open, close, start, room) =>
+    `Check-in ${open}–${close} (starts at ${start}${room ? `, ${room}` : ""}). Tap to open your FMS timetable and check in with a password or QR code.`,
   attendPage: "Attendance page",
   scanQr: "Scan QR",
   calTemp: " (special)",

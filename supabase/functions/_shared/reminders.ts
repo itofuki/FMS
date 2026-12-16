@@ -19,7 +19,19 @@ export const PERIOD_TIMES: { period: number; start: [number, number]; end: [numb
 export const PERIOD_STARTS: { period: number; h: number; m: number }[] =
   PERIOD_TIMES.map((p) => ({ period: p.period, h: p.start[0], m: p.start[1] }));
 
-export const CLASS_LEAD_MINUTES = 5;
+/** 出席の受付の既定（授業の開始から何分）: 開始 5 分前〜開始 5 分後。管理者は授業ごとに変えられる（lms_course_defaults.attend_open / attend_close） */
+export const ATTEND_OPEN_DEFAULT = -5;
+export const ATTEND_CLOSE_DEFAULT = 5;
+
+/**
+ * 出席の受付の始まり・終わり（0 時からの分）。start は授業の開始（0 時からの分）、open・close は開始から何分（null なら既定）。
+ * コース別と全コース共通の値を混ぜて終わりが始まりより前になったときは、始まりから既定の長さ（10 分）にする
+ */
+export function attendWindow(start: number, open?: number | null, close?: number | null): { open: number; close: number } {
+  const o = start + (open ?? ATTEND_OPEN_DEFAULT);
+  const c = start + (close ?? ATTEND_CLOSE_DEFAULT);
+  return { open: o, close: c > o ? c : o + (ATTEND_CLOSE_DEFAULT - ATTEND_OPEN_DEFAULT) };
+}
 
 const HOUR_MS = 60 * 60 * 1000;
 const WDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
@@ -47,22 +59,6 @@ export function toJst(now: Date): { date: string; wday: (typeof WDAYS)[number]; 
   return { date, wday: WDAYS[jst.getUTCDay()], minutes: jst.getUTCHours() * 60 + jst.getUTCMinutes() };
 }
 
-/**
- * 「開始 CLASS_LEAD_MINUTES 分前 〜 開始時刻」の間にある時限を返す（平日のみ）。
- * cron は毎分動くため、この幅の中で一度でも実行されれば通知できる（重複は notification_log で防ぐ）。
- */
-export function upcomingPeriod(now: Date): { period: number; date: string; wday: string; startLabel: string } | null {
-  const { date, wday, minutes } = toJst(now);
-  if (wday === "Sat" || wday === "Sun") return null;
-  for (const p of PERIOD_STARTS) {
-    const start = p.h * 60 + p.m;
-    if (minutes >= start - CLASS_LEAD_MINUTES && minutes < start) {
-      return { period: p.period, date, wday, startLabel: `${p.h}:${String(p.m).padStart(2, "0")}` };
-    }
-  }
-  return null;
-}
-
 /** 'HH:MM' を 0 時からの分に（読めなければ null） */
 export function hmToMinutes(v: string | null | undefined): number | null {
   const m = v ? /^(\d{1,2}):(\d{2})/.exec(v) : null;
@@ -79,41 +75,54 @@ export function classMinutes(row: { period: number; start_time?: string | null; 
   };
 }
 
-const minutesLabel = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+/** 0 時からの分を 'H:MM' に */
+export const minutesLabel = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+
+type AttendRow = { id: number; wday: string; period: number; start_time?: string | null; end_time?: string | null; attend_open?: number | null; attend_close?: number | null };
 
 /**
- * 今日の授業のうち、「開始 CLASS_LEAD_MINUTES 分前 〜 開始時刻」の間にあるものを返す（平日のみ）。
+ * 今日の授業のうち、出席の受付の時間（既定は開始 5 分前〜5 分後。授業ごとに変えられる）の中にあるものを返す（平日のみ）。
+ * cron は毎分動くので、受付が始まった最初の 1 分で送る（止まっていても、受付のあいだなら送る。重複は notification_log で防ぐ）。
  * 開始時刻は授業ごと（管理者が調整した時刻があればそれ）。
- * 続けて行う授業でも、時限ごとに出席を入力するので、どの時限の前も対象にする。
+ * 続けて行う授業でも、時限ごとに出席を入力するので、どの時限も対象にする。
  */
-export function dueClasses<T extends { id: number; wday: string; period: number; start_time?: string | null; end_time?: string | null }>(
+export function dueClasses<T extends AttendRow>(
   now: Date, rows: T[],
-): { row: T; date: string; startLabel: string }[] {
+): { row: T; date: string; startLabel: string; openLabel: string; closeLabel: string }[] {
   const { date, wday, minutes } = toJst(now);
   if (wday === "Sat" || wday === "Sun") return [];
   const today = rows.filter((r) => r.wday === wday);
-  const result: { row: T; date: string; startLabel: string }[] = [];
+  const result: { row: T; date: string; startLabel: string; openLabel: string; closeLabel: string }[] = [];
   for (const r of today) {
     const t = classMinutes(r);
     if (!t) continue;
-    if (minutes >= t.start - CLASS_LEAD_MINUTES && minutes < t.start) result.push({ row: r, date, startLabel: minutesLabel(t.start) });
+    const w = attendWindow(t.start, r.attend_open, r.attend_close);
+    if (minutes >= w.open && minutes < w.close) {
+      result.push({ row: r, date, startLabel: minutesLabel(t.start), openLabel: minutesLabel(w.open), closeLabel: minutesLabel(w.close) });
+    }
   }
   return result;
 }
 
 /**
- * 今が、どれかの授業の開始 CLASS_LEAD_MINUTES 分前〜開始時刻の間か（平日のみ）。
- * 本来の時限の開始と、管理者が調整した開始時刻（extraStarts: 'HH:MM'）の両方を見る。
- * 当てはまらないときは、全員の時間割を読まずに済ませるために使う。
+ * 今が、どれかの授業の出席の受付の時間の中か（平日のみ）。当てはまらないときは、全員の時間割を読まずに済ませるために使う。
+ * 開始は、本来の時限の開始と、管理者が調整した開始時刻（extraStarts: 'HH:MM'）。
+ * 受付の時刻は、既定と、管理者が授業ごとに決めた値（windows）のすべての組み合わせを見る（多めに当てはまってよい）。
  */
-export function isNearAnyClassStart(now: Date, extraStarts: (string | null | undefined)[]): boolean {
+export function isNearAnyClassStart(
+  now: Date, extraStarts: (string | null | undefined)[], windows: { open?: number | null; close?: number | null }[] = [],
+): boolean {
   const { wday, minutes } = toJst(now);
   if (wday === "Sat" || wday === "Sun") return false;
   const starts = [
     ...PERIOD_STARTS.map((p) => p.h * 60 + p.m),
     ...extraStarts.map(hmToMinutes).filter((v): v is number => v !== null),
   ];
-  return starts.some((st) => minutes >= st - CLASS_LEAD_MINUTES && minutes < st);
+  const ws = [{ open: null, close: null }, ...windows];
+  return starts.some((st) => ws.some((x) => {
+    const w = attendWindow(st, x.open, x.close);
+    return minutes >= w.open && minutes < w.close;
+  }));
 }
 
 /** 授業のLMSページ（出席IDがあれば出席ページ） */

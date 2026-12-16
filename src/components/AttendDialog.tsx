@@ -56,8 +56,10 @@ function LmsLink({ url }: { url: string }) {
  * 出席の入力。inline のときは時間割の行の中に 1 本の入力バーで出し、受け付けていないときは QR の読み取りだけ出す
  * （出席済みなら「出席済み」）。inline でないとき（AttendDialog）は、状態をすべて文で出す
  */
-export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
+export function AttendForm({ target, inline = false, onScan, onDone, qr, accepting = false }: {
   target: AttendTarget; inline?: boolean; onScan?: () => void; onDone?: () => void;
+  /** 時間割で、いまが出席の受付の時間か（LMS を読まずに、時刻だけで青く光らせる） */
+  accepting?: boolean;
   /** 出欠の QR コードから来たとき: パスワードを入れておき、その回に送る（QR の回でなければ送らない） */
   qr?: AttendanceQr;
 }) {
@@ -161,6 +163,9 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
   // 押して読んだら受け付け中だった回（同じ日に別の回が開いたときも入れられるように、「出席済み」より優先）
   const opened = open.data && 'form' in open.data && open.data.session.sessid !== sentSessid ? open.data : null;
   const isOpen = !!opened;
+  // 青く光らせるか: 押して読んだら受け付け中だったとき。読む前でも、受付の時間なら光らせる
+  // （押して読んだら受け付けていなかった・もう記録されていたときは光らせない）
+  const lit = isOpen || (accepting && !open.data && error !== 'closed' && !recorded);
   // まだ読んでいないときは、パスワードの欄を出しておく（要らない回でも「出席」は押せる）
   const form = opened ? opened.form : { needsPassword: true, statuses: [] as { id: string; label: string }[] };
   // 時間割の行の中: 出席の時間帯（10 分前〜授業中）は、受付前でもいつもバーを出す（元の「出席する」と同じ時間帯）。
@@ -172,7 +177,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
     const canSend = !isOpen || ((!form.needsPassword || password.trim() !== '') && (form.statuses.length === 0 || status !== ''));
     const onSubmit = (e: React.FormEvent) => { e.preventDefault(); if (canSend && !sending) submit(); };
     const otherSessionText = t.attend.otherSession;
-    // 時間割の行の中: 1 本の入力バー。受付中は点滅する点と色の付いた枠で表す（受付前は灰色の点・灰色の枠）。
+    // 時間割の行の中: 1 本の入力バー。受付の時間は点滅する点と青い枠で表す（受付の前・後は灰色の点・灰色の枠）。
     // 右端にカメラ（QR・パスワード）と「出席」を置く
     if (inline) {
       return (
@@ -191,11 +196,11 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr }: {
           <div
             title={opened ? `${t.attend.open}${opened.session.label ? ` ${opened.session.label}` : ''}` : t.attend.passwordLabel}
             // パスワードは半角 10 文字ほどなので、横幅いっぱいにはせず 10 文字とカメラのアイコンが入る幅にとどめる
-            className={`flex items-center w-full max-w-[15.5rem] h-10 pl-3 pr-1 rounded-lg border-[1.5px] bg-surface transition-colors focus-within:ring-2 focus-within:ring-accent/30 ${error === 'password' ? 'border-down' : isOpen ? 'border-accent' : 'border-line-strong'}`}
+            className={`flex items-center w-full max-w-[15.5rem] h-10 pl-3 pr-1 rounded-lg border-[1.5px] bg-surface transition-colors focus-within:ring-2 focus-within:ring-accent/30 ${error === 'password' ? 'border-down' : lit ? 'border-accent' : 'border-line-strong'}`}
           >
             <span className="relative flex w-2 h-2 flex-shrink-0" aria-hidden="true">
-              {isOpen && <span className="absolute inline-flex w-full h-full rounded-full bg-accent opacity-60 animate-ping" />}
-              <span className={`relative inline-flex w-2 h-2 rounded-full ${isOpen ? 'bg-accent' : 'bg-line-strong'}`} />
+              {lit && <span className="absolute inline-flex w-full h-full rounded-full bg-accent opacity-60 motion-safe:animate-ping" />}
+              <span className={`relative inline-flex w-2 h-2 rounded-full ${lit ? 'bg-accent' : 'bg-line-strong'}`} />
             </span>
             {form.needsPassword ? (
               <input

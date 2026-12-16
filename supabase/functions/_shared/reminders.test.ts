@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isDeadlineReminderDue, formatRemaining, toJst, upcomingPeriod, classUrl, dueClasses, isNearAnyClassStart, classMinutes } from './reminders';
+import { isDeadlineReminderDue, formatRemaining, toJst, classUrl, dueClasses, isNearAnyClassStart, classMinutes, attendWindow } from './reminders';
 
 const H = 3600_000;
 // JST の日時から Date を作る
@@ -43,24 +43,6 @@ describe('toJst', () => {
   });
 });
 
-describe('upcomingPeriod', () => {
-  it('1限開始(9:15)の5分前〜開始直前は1限', () => {
-    expect(upcomingPeriod(jst('2026-11-16T09:10:00'))).toEqual({ period: 1, date: '2026-11-16', wday: 'Mon', startLabel: '9:15' });
-    expect(upcomingPeriod(jst('2026-11-16T09:14:59'))?.period).toBe(1);
-  });
-  it('5分より前・開始時刻以降は対象外', () => {
-    expect(upcomingPeriod(jst('2026-11-16T09:09:59'))).toBeNull();
-    expect(upcomingPeriod(jst('2026-11-16T09:15:00'))).toBeNull();
-  });
-  it('4限(15:00)は 14:55 から', () => {
-    expect(upcomingPeriod(jst('2026-11-16T14:55:00'))).toMatchObject({ period: 4, startLabel: '15:00' });
-  });
-  it('土日は通知しない', () => {
-    expect(upcomingPeriod(jst('2026-11-21T09:10:00'))).toBeNull(); // 土
-    expect(upcomingPeriod(jst('2026-11-22T09:10:00'))).toBeNull(); // 日
-  });
-});
-
 describe('classUrl', () => {
   it('出席IDがあれば出席ページ、なければコースページ', () => {
     expect(classUrl(10, 99)).toBe('https://lms-tokyo.iput.ac.jp/mod/attendance/view.php?id=99');
@@ -68,19 +50,35 @@ describe('classUrl', () => {
   });
 });
 
-describe('授業ごとの時刻（管理者が調整した時刻）', () => {
-  const row = (id: number, period: number, extra: { start_time?: string | null; end_time?: string | null } = {}) =>
-    ({ id, wday: 'Mon', period, ...extra });
+describe('授業ごとの時刻と、出席の受付の時間', () => {
+  type Extra = { start_time?: string | null; end_time?: string | null; attend_open?: number | null; attend_close?: number | null };
+  const row = (id: number, period: number, extra: Extra = {}) => ({ id, wday: 'Mon', period, ...extra });
 
   it('調整がなければ時限の本来の時刻、あればその時刻', () => {
     expect(classMinutes(row(1, 1))).toEqual({ start: 9 * 60 + 15, end: 10 * 60 + 45 });
     expect(classMinutes(row(1, 1, { start_time: '09:30', end_time: '11:00' }))).toEqual({ start: 9 * 60 + 30, end: 11 * 60 });
   });
 
-  it('本来の時限の授業は、開始 5 分前から通知の対象', () => {
+  it('受付は、既定では開始 5 分前〜5 分後。混ぜて終わりが前になったら、始まりから 10 分', () => {
+    expect(attendWindow(555)).toEqual({ open: 550, close: 560 });
+    expect(attendWindow(555, -10, 0)).toEqual({ open: 545, close: 555 });
+    expect(attendWindow(555, 10, null)).toEqual({ open: 565, close: 575 });
+  });
+
+  it('本来の時限の授業は、開始 5 分前〜5 分後に通知の対象', () => {
+    expect(dueClasses(jst('2026-11-16T09:09:59'), [row(1, 1)])).toEqual([]);
     const due = dueClasses(jst('2026-11-16T09:10:00'), [row(1, 1), row(2, 3)]);
     expect(due.map((d) => d.row.id)).toEqual([1]);
-    expect(due[0].startLabel).toBe('9:15');
+    expect(due[0]).toMatchObject({ startLabel: '9:15', openLabel: '9:10', closeLabel: '9:20' });
+    expect(dueClasses(jst('2026-11-16T09:19:00'), [row(1, 1)])).toHaveLength(1);
+    expect(dueClasses(jst('2026-11-16T09:20:00'), [row(1, 1)])).toEqual([]);
+  });
+
+  it('受付を授業ごとに変えたら、その時刻に通知する（例: 開始 10 分後〜20 分後）', () => {
+    const late = [row(1, 1, { attend_open: 10, attend_close: 20 })];
+    expect(dueClasses(jst('2026-11-16T09:10:00'), late)).toEqual([]);
+    const due = dueClasses(jst('2026-11-16T09:25:00'), late);
+    expect(due[0]).toMatchObject({ openLabel: '9:25', closeLabel: '9:35' });
   });
 
   it('開始が 9:30 にずれた授業は、9:25 から対象（9:10 では対象外）', () => {
@@ -102,10 +100,13 @@ describe('授業ごとの時刻（管理者が調整した時刻）', () => {
     expect(dueClasses(jst('2026-11-21T09:10:00'), [{ ...row(1, 1), wday: 'Sat' }])).toEqual([]);
   });
 
-  it('授業の開始前かどうか（全員の時間割を読むかの判断）', () => {
+  it('受付の時間かどうか（全員の時間割を読むかの判断）', () => {
     expect(isNearAnyClassStart(jst('2026-11-16T09:12:00'), [])).toBe(true);
+    expect(isNearAnyClassStart(jst('2026-11-16T09:18:00'), [])).toBe(true);
     expect(isNearAnyClassStart(jst('2026-11-16T09:27:00'), [])).toBe(false);
     expect(isNearAnyClassStart(jst('2026-11-16T09:27:00'), ['09:30'])).toBe(true);
+    // 授業ごとの受付（開始 10 分後〜20 分後）も見る
+    expect(isNearAnyClassStart(jst('2026-11-16T09:27:00'), [], [{ open: 10, close: 20 }])).toBe(true);
     expect(isNearAnyClassStart(jst('2026-11-21T09:12:00'), [])).toBe(false); // 土曜
   });
 });

@@ -12,11 +12,11 @@ import { isDebugAttend } from '../../lib/debugAttend';
 import { readAttendPrompt, type AttendPromptInfo } from '../../lib/attendPrompt';
 import { breakPeriodLabel, type SchoolBreak } from '../../lib/schoolBreaks';
 import { type AttendanceMap } from '../../hooks/useAttendance';
-import { formatHm, focusSubject, minutesLeft, subjectTime, weekdayOf } from '../../lib/schedule';
+import { formatHm, focusSubject, inAttendAcceptance, inAttendWindow, subjectTime, weekdayOf } from '../../lib/schedule';
 import { useLang, useT } from '../../i18n';
 
 import type { Subject } from './types';
-import { attendTargetOf, ATTENDANCE_LEAD_MIN, inAttendWindow, attendanceLabel } from './shared';
+import { attendTargetOf, attendanceLabel } from './shared';
 
 // QR の読み取り（カメラと ZXing）は、押したときだけ読み込む
 const QrScanner = lazy(() => import('../QrScanner'));
@@ -72,6 +72,8 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
   const focus = focusSubject(subjects, now);
   const s = focus?.subject;
   const t = s ? subjectTime(s) : undefined;
+  // 出席の操作を出す時間（開始 5 分前〜授業の終わり。受付の時間は青く光らせる）
+  const canAttend = !!s && inAttendWindow(s, now);
   return (
     <div className="px-4 sm:px-5 py-4">
       <p className={`${SIDE_TITLE} flex items-center gap-1.5`}><FiClock size={16} />{focus?.state === 'current' ? tr.timetable.inClass : tr.timetable.nextClass}</p>
@@ -84,15 +86,15 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
               ? <>{tr.timetable.until(formatHm(t.end))}</>
               : <>{tr.timetable.starts(formatHm(t.start))}</>}
           </p>
-          {/* 出欠を打てる時間（開始10分前〜授業中）だけ、出席の操作を出す。
-              出席の受け付けが始まると、パスワードの入力バー（QR もその中）がそのまま出る（1 分ごとに確かめる）。出欠ページのない授業は QR だけ */}
+          {/* 開始 5 分前〜授業の終わりは、いつも出席の操作を出す。受付の時間（既定は開始 5 分前〜5 分後。授業ごとに変えられる）は青く光る。
+              パスワードの入力バー（QR もその中）。LMS は「出席」を押したときに読む。出欠ページのない授業は QR だけ */}
           {/* 区切りの線は出席の操作（パスワード欄）の上。出席率は線を付けず、その下に続ける */}
-          {(focus!.state === 'current' || minutesLeft(t, now) <= ATTENDANCE_LEAD_MIN || isDebugAttend()) && s.attendanceId && (
+          {(canAttend || isDebugAttend()) && s.attendanceId && (
             <div className="mt-3 pt-1 border-t border-line">
-              <AttendForm target={attendTargetOf(s)} inline onScan={() => setScanning(true)} />
+              <AttendForm target={attendTargetOf(s)} inline onScan={() => setScanning(true)} accepting={inAttendAcceptance(s, now)} />
             </div>
           )}
-          {(focus!.state === 'current' || minutesLeft(t, now) <= ATTENDANCE_LEAD_MIN) && !s.attendanceId && (
+          {canAttend && !s.attendanceId && (
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -106,7 +108,7 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
           )}
           {/* 出席率（パスワードの入力欄の下）。出席の操作がない時間は、ここに区切りの線を付ける */}
           {s.attendanceId && attendance[s.attendanceId] && (
-            <div className={`text-sm ${focus!.state === 'current' || minutesLeft(t, now) <= ATTENDANCE_LEAD_MIN || isDebugAttend() ? 'mt-1.5' : 'mt-3 pt-2 border-t border-line'}`}>
+            <div className={`text-sm ${canAttend || isDebugAttend() ? 'mt-1.5' : 'mt-3 pt-2 border-t border-line'}`}>
               <p className="text-fg-muted">{attendanceLabel(attendance[s.attendanceId], tr.timetable)}</p>
             </div>
           )}
@@ -119,7 +121,7 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
       {/* 読み取りの画面（通知から来たときは、授業の表示に関係なく開く） */}
       {scanning && (
         <Suspense fallback={null}>
-          {/* 出欠の QR は、いま出席を打てる授業（開始 10 分前〜授業中で、出欠ページのあるもの）の中からその回を探して、
+          {/* 出欠の QR は、いま出席を打てる授業（受付の始まり〜授業の終わりで、出欠ページのあるもの）の中からその回を探して、
               FMS から出席を送る。出欠の画面は読むだけで出席が付くことがあるので、ほかの授業は読まない */}
           <QrScanner onClose={closeScanner} targets={subjects.filter((x) => x.attendanceId && inAttendWindow(x, now)).map(attendTargetOf)} />
         </Suspense>

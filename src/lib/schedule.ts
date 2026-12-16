@@ -5,6 +5,7 @@
  */
 import { dictOf } from '../i18n/dicts';
 import type { Lang } from '../i18n/lang';
+import { attendWindow } from '../../supabase/functions/_shared/reminders';
 
 export type PeriodTime = { period: number; start: { h: number; m: number }; end: { h: number; m: number } };
 
@@ -97,6 +98,46 @@ export function subjectTime(s: { period: number; startTime?: string | null; endT
   const p = periodTime(s.period);
   if (!p) return undefined;
   return { start: parseHm(s.startTime) ?? p.start, end: parseHm(s.endTime) ?? p.end };
+}
+
+/**
+ * 出席の受付の始まり・終わり（0 時からの分。既定は開始 5 分前〜5 分後。管理者が授業ごとに変えられる）。
+ * 計算は通知（supabase/functions/_shared/reminders.ts の attendWindow）と同じものを使う
+ */
+export function attendTimes(s: { period: number; startTime?: string | null; endTime?: string | null; attendOpen?: number | null; attendClose?: number | null }) {
+  const t = subjectTime(s);
+  if (!t) return undefined;
+  return { ...attendWindow(toMin(t.start), s.attendOpen, s.attendClose), end: toMin(t.end) };
+}
+
+/** 今が出席の受付の時間か（「自動で開く」に使う） */
+export function inAttendAcceptance(s: Parameters<typeof attendTimes>[0], now: Date): boolean {
+  const w = attendTimes(s);
+  const n = minutesOf(now);
+  return !!w && n >= w.open && n < w.close;
+}
+
+/** 出席の入力バーを、授業の開始の何分前から出すか */
+export const ATTEND_INPUT_LEAD_MIN = 5;
+
+/**
+ * 出席の入力バー（パスワード・QR）を、その時限の欄に出す時間か: 開始 5 分前から授業の終わりまで、いつも出す。
+ * 受付が授業ごとにそれより早い・遅いときは、受付の始まり・終わりまで広げる。
+ * 受付の時間かどうかは、青く光らせるのに使う（inAttendAcceptance）。LMS は「出席」を押したときに読む
+ */
+export function inAttendWindow(s: Parameters<typeof attendTimes>[0], now: Date): boolean {
+  const t = subjectTime(s);
+  const w = attendTimes(s);
+  if (!t || !w) return false;
+  const n = minutesOf(now);
+  return n >= Math.min(toMin(t.start) - ATTEND_INPUT_LEAD_MIN, w.open) && n < Math.max(w.end, w.close);
+}
+
+/** 出席の受付の分（管理画面の入力）を数にする（全角の数字・マイナスも受け付ける）。空なら null、読めなければ NaN */
+export function parseAttendOffset(v: string): number | null {
+  const s = v.normalize('NFKC').replace(/[−ー‐–—]/g, '-').replace(/\s/g, '');
+  if (s === '') return null;
+  return /^[+-]?\d{1,3}$/.test(s) ? Number(s) : NaN;
 }
 
 /** 時限の番号か時刻を、時刻にそろえる */
