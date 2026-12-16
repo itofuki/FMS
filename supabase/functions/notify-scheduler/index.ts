@@ -74,17 +74,15 @@ async function runDeadlineReminders(supabase: SupabaseClient, now: Date) {
 type TimetableRow = {
   id: number; name: string; wday: string; period: number; classroom: string | null; attendance_id?: number | null;
   start_time?: string | null; end_time?: string | null;
-  /** 出席の受付の始まり・終わり（授業の開始から何分。null なら既定） */
-  attend_open?: number | null; attend_close?: number | null;
 };
 
 async function runClassReminders(supabase: SupabaseClient, now: Date) {
-  // 出席の受付の時間でなければ、全員の時間割は読まない
-  // （本来の時限と、管理者が調整した開始時刻・受付の時刻のすべてを見る）
+  // 出席の受付の時間（開始 5 分前〜5 分後）でなければ、全員の時間割は読まない
+  // （本来の時限と、管理者が調整した開始時刻の両方を見る）
   const { data: shifted, error: shiftedError } = await supabase
     .from("lms_course_defaults")
-    .select("start_time, period_times, attend_open, attend_close")
-    .or("start_time.not.is.null,period_times.not.is.null,attend_open.not.is.null,attend_close.not.is.null");
+    .select("start_time, period_times")
+    .or("start_time.not.is.null,period_times.not.is.null");
   if (shiftedError) throw shiftedError;
   // 今日のイレギュラーな授業回（補講・臨時授業・時刻の変更）の開始時刻も見る
   const today = toJst(now).date;
@@ -104,10 +102,7 @@ async function runClassReminders(supabase: SupabaseClient, now: Date) {
     ...(todayExceptions ?? []).flatMap((r) =>
       Object.values((r.period_times ?? {}) as Record<string, { start?: string }>).map((t) => t?.start ?? null)),
   ];
-  const windows = (shifted ?? [])
-    .filter((r) => r.attend_open != null || r.attend_close != null)
-    .map((r) => ({ open: r.attend_open as number | null, close: r.attend_close as number | null }));
-  if (!isNearAnyClassStart(now, extraStarts, windows)) return 0;
+  if (!isNearAnyClassStart(now, extraStarts)) return 0;
 
   const { data: profiles, error } = await supabase
     .from("profiles")
@@ -143,7 +138,7 @@ async function runClassReminders(supabase: SupabaseClient, now: Date) {
     };
     const todayRows = await rowsFor("ja");
     // 開始時刻は授業ごと（管理者が調整していればその時刻）
-    // 受付の時刻は授業ごと（既定は開始 5 分前〜5 分後）。受付が始まったら知らせる
+    // 受付（開始 5 分前〜5 分後。開始時刻は授業ごと）が始まったら知らせる
     for (const { row: subject, date, startLabel, openLabel, closeLabel } of dueClasses(now, todayRows)) {
       if (!(await claim(supabase, user_id, "class", `${date}:${subject.period}`))) continue;
 

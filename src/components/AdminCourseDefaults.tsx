@@ -5,13 +5,12 @@
  * 対象は「全コース共通」か、特定のコース（IA・IS など）のユーザーだけ。
  * 時間割に使う値の優先順: 本人の設定 > コース別の既定値 > 全コース共通の既定値 > LMS のコース名から読み取った値。
  */
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { ATTEND_CLOSE_DEFAULT, ATTEND_OPEN_DEFAULT } from '../../supabase/functions/_shared/reminders';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { deleteWithUndo } from '../lib/undoableDelete';
 import { toast } from 'sonner';
 import { FiEdit2, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { supabase } from '../lib/supabaseClient';
-import { WEEKDAYS, formatHm, parseAttendOffset, periodTime, type Weekday } from '../lib/schedule';
+import { WEEKDAYS, formatHm, periodTime, type Weekday } from '../lib/schedule';
 import { courseLabel, fetchCourseOptions } from '../lib/courses';
 import { useLang, useT, weekdayShort, type Dict, type Lang } from '../i18n';
 
@@ -26,26 +25,8 @@ type Default = {
   not_a_class: boolean;
   /** 以前の形（最初の時限の開始・最後の時限の終了）。読み込んだときに period_times に移す */
   start_time: string | null; end_time: string | null;
-  /** 出席の受付の始まり・終わり（授業の開始から何分。前はマイナス）。null なら既定（5 分前〜5 分後） */
-  attend_open: number | null; attend_close: number | null;
 };
-/** attendOpen・attendClose は入力のまま（空なら既定） */
-type Draft = { id?: number; course_code: string | null; wday: Weekday | null; periods: number[]; classroom: string; teacher: string; times: PeriodTimes; notAClass: boolean; attendOpen: string; attendClose: string };
-
-/** 受付の分の入力の誤り（なければ null） */
-function attendOffsetError(open: string, close: string, tr: Dict): string | null {
-  const o = parseAttendOffset(open);
-  const c = parseAttendOffset(close);
-  if ((o !== null && (Number.isNaN(o) || o < -60 || o > 120)) || (c !== null && (Number.isNaN(c) || c < -60 || c > 120))) return tr.courseDefaults.attendRange;
-  if ((o ?? ATTEND_OPEN_DEFAULT) >= (c ?? ATTEND_CLOSE_DEFAULT)) return tr.courseDefaults.attendOrder;
-  return null;
-}
-
-/** 一覧に出す受付の時刻（例: 「出席の受付 開始10分前〜開始5分後」）。既定のままなら空 */
-function attendText(d: Default, tr: Dict): string {
-  if (d.attend_open == null && d.attend_close == null) return '';
-  return tr.courseDefaults.attendIs(tr.courseDefaults.attendOffset(d.attend_open ?? ATTEND_OPEN_DEFAULT), tr.courseDefaults.attendOffset(d.attend_close ?? ATTEND_CLOSE_DEFAULT));
-}
+type Draft = { id?: number; course_code: string | null; wday: Weekday | null; periods: number[]; classroom: string; teacher: string; times: PeriodTimes; notAClass: boolean };
 
 /** 'HH:MM:SS' → 'HH:MM' */
 const hm = (v: string | null | undefined) => (v ? v.slice(0, 5) : '');
@@ -98,7 +79,7 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
   const load = useCallback(async () => {
     const [c, d, o] = await Promise.all([
       supabase.rpc('admin_list_lms_courses'),
-      supabase.from('lms_course_defaults').select('id, course_id, course_code, wday, periods, classroom, teacher, period_times, start_time, end_time, not_a_class, attend_open, attend_close').order('course_code', { nullsFirst: true }),
+      supabase.from('lms_course_defaults').select('id, course_id, course_code, wday, periods, classroom, teacher, period_times, start_time, end_time, not_a_class').order('course_code', { nullsFirst: true }),
       fetchCourseOptions(),
     ]);
     if (c.error) toast.error(tr.courseDefaults.listFailed(c.error.message));
@@ -137,8 +118,6 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
       start_time: null,
       end_time: null,
       not_a_class: draft.notAClass,
-      attend_open: parseAttendOffset(draft.attendOpen),
-      attend_close: parseAttendOffset(draft.attendClose),
       updated_at: new Date().toISOString(),
     };
     // 同じコース・同じ対象の既定値は 1 つだけ（新規で重なったら既存を更新する）
@@ -209,7 +188,7 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
                   </div>
                   <button
                     type="button"
-                    onClick={() => setEditing({ courseId: c.course_id, draft: { course_code: null, wday: null, periods: [], classroom: '', teacher: '', times: {}, notAClass: false, attendOpen: '', attendClose: '' } })}
+                    onClick={() => setEditing({ courseId: c.course_id, draft: { course_code: null, wday: null, periods: [], classroom: '', teacher: '', times: {}, notAClass: false } })}
                     className="flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3 transition-colors"
                   >
                     <FiPlus size={13} aria-hidden="true" />
@@ -223,10 +202,10 @@ export default function AdminCourseDefaults({ onChanged }: { onChanged?: () => v
                       <li key={d.id} className="flex items-center justify-between gap-2 rounded-md bg-surface-2 px-3 py-2 text-sm">
                         <span className="min-w-0">
                           <span className="font-semibold text-fg">{courseName(d.course_code)}</span>
-                          <span className="ml-2 text-fg-muted">{[d.not_a_class && tr.courseDefaults.notAClass, slotText(d.wday, d.periods, tr, lang), timesText(timesOf(d, d.periods ?? c.periods ?? []), tr) && tr.courseDefaults.times(timesText(timesOf(d, d.periods ?? c.periods ?? []), tr)), d.classroom && tr.courseDefaults.roomAll(d.classroom), roomsText(d.period_times, tr) && tr.courseDefaults.roomEach(roomsText(d.period_times, tr)), d.teacher && tr.courseDefaults.teacherIs(d.teacher), attendText(d, tr)].filter(Boolean).join(tr.admin.sep) || tr.courseDefaults.noValue}</span>
+                          <span className="ml-2 text-fg-muted">{[d.not_a_class && tr.courseDefaults.notAClass, slotText(d.wday, d.periods, tr, lang), timesText(timesOf(d, d.periods ?? c.periods ?? []), tr) && tr.courseDefaults.times(timesText(timesOf(d, d.periods ?? c.periods ?? []), tr)), d.classroom && tr.courseDefaults.roomAll(d.classroom), roomsText(d.period_times, tr) && tr.courseDefaults.roomEach(roomsText(d.period_times, tr)), d.teacher && tr.courseDefaults.teacherIs(d.teacher)].filter(Boolean).join(tr.admin.sep) || tr.courseDefaults.noValue}</span>
                         </span>
                         <span className="flex-shrink-0 flex items-center gap-1">
-                          <button type="button" aria-label={tr.admin.edit} onClick={() => setEditing({ courseId: c.course_id, draft: { id: d.id, course_code: d.course_code, wday: d.wday, periods: d.periods ?? [], classroom: d.classroom ?? '', teacher: d.teacher ?? '', times: timesOf(d, d.periods ?? c.periods ?? []), notAClass: d.not_a_class, attendOpen: d.attend_open == null ? '' : String(d.attend_open), attendClose: d.attend_close == null ? '' : String(d.attend_close) } })} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
+                          <button type="button" aria-label={tr.admin.edit} onClick={() => setEditing({ courseId: c.course_id, draft: { id: d.id, course_code: d.course_code, wday: d.wday, periods: d.periods ?? [], classroom: d.classroom ?? '', teacher: d.teacher ?? '', times: timesOf(d, d.periods ?? c.periods ?? []), notAClass: d.not_a_class } })} className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-3"><FiEdit2 size={14} /></button>
                           <button type="button" aria-label={tr.admin.delete} onClick={() => remove(d.id)} className="p-1.5 rounded-md text-down hover:bg-down-soft"><FiTrash2 size={14} /></button>
                         </span>
                       </li>
@@ -271,8 +250,6 @@ function DefaultEditor({ draft, coursePeriods, courseOptions, onCancel, onSave }
   // 開始が終了より後になっている時限がないか
   const badPeriod = timePeriods.find((p) => { const t = d.times[String(p)]; return t?.start && t?.end && t.start >= t.end; });
   const timeError = !d.notAClass && badPeriod ? tr.admin.endAfterStart(badPeriod) : null;
-  const attendError = d.notAClass ? null : attendOffsetError(d.attendOpen, d.attendClose, tr);
-  const attendErrorId = useId();
   return (
     <div className="mt-3 rounded-lg bg-surface-2 px-4 py-3 space-y-3">
       {/* 名目上のコース（お知らせ用など、曜日・時限がそもそもない）は「授業ではない」にして時間割に出さない */}
@@ -366,33 +343,10 @@ function DefaultEditor({ draft, coursePeriods, courseOptions, onCancel, onSave }
         <p className="mt-1 text-xs text-fg-subtle">{tr.courseDefaults.timesHint}</p>
         {timeError && <p role="alert" className="mt-1 text-xs text-down font-semibold">{timeError}</p>}
       </fieldset>
-      {/* 出席の受付: 授業の開始から何分（前はマイナス）。空なら既定（5 分前〜5 分後）。授業前の通知は受付の始まりに届く */}
-      <fieldset className="min-w-0">
-        <legend className="text-sm font-semibold text-fg mb-1">{tr.courseDefaults.attendLegend}</legend>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <input
-            type="text" inputMode="text" autoComplete="off" enterKeyHint="done"
-            aria-label={tr.courseDefaults.attendOpenLabel} aria-invalid={!!attendError} aria-describedby={attendError ? attendErrorId : undefined}
-            value={d.attendOpen} onChange={(e) => setD({ ...d, attendOpen: e.target.value })} placeholder={String(ATTEND_OPEN_DEFAULT)}
-            className={`w-16 h-9 bg-surface border rounded-md px-2 text-sm text-fg tabular-nums ${attendError ? 'border-down' : 'border-line-strong'}`}
-          />
-          <span className="text-sm text-fg-muted">{tr.courseDefaults.minutes}</span>
-          <span className="text-fg-muted">{tr.admin.to}</span>
-          <input
-            type="text" inputMode="text" autoComplete="off" enterKeyHint="done"
-            aria-label={tr.courseDefaults.attendCloseLabel} aria-invalid={!!attendError} aria-describedby={attendError ? attendErrorId : undefined}
-            value={d.attendClose} onChange={(e) => setD({ ...d, attendClose: e.target.value })} placeholder={String(ATTEND_CLOSE_DEFAULT)}
-            className={`w-16 h-9 bg-surface border rounded-md px-2 text-sm text-fg tabular-nums ${attendError ? 'border-down' : 'border-line-strong'}`}
-          />
-          <span className="text-sm text-fg-muted">{tr.courseDefaults.minutes}</span>
-        </div>
-        <p className="mt-1 text-xs text-fg-subtle">{tr.courseDefaults.attendHint}</p>
-        {attendError && <p id={attendErrorId} role="alert" className="mt-1 text-xs text-down font-semibold">{attendError}</p>}
-      </fieldset>
       </>)}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className="h-9 px-4 rounded-md text-fg-muted hover:bg-surface-3"><span className="text-sm font-bold">{tr.admin.cancel}</span></button>
-        <button type="button" onClick={() => onSave({ ...d, times: Object.fromEntries(Object.entries(d.times).filter(([p]) => timePeriods.includes(Number(p)))) })} disabled={!!timeError || !!attendError} className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent disabled:opacity-50"><span className="text-sm font-bold">{tr.admin.save}</span></button>
+        <button type="button" onClick={() => onSave({ ...d, times: Object.fromEntries(Object.entries(d.times).filter(([p]) => timePeriods.includes(Number(p)))) })} disabled={!!timeError} className="h-9 px-5 rounded-md bg-accent-solid hover:bg-accent-solid-hover text-on-accent disabled:opacity-50"><span className="text-sm font-bold">{tr.admin.save}</span></button>
       </div>
     </div>
   );

@@ -85,7 +85,7 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
               ? <>{tr.timetable.until(formatHm(t.end))}</>
               : <>{tr.timetable.starts(formatHm(t.start))}</>}
           </p>
-          {/* 開始 5 分前〜授業の終わりは、いつも出席の操作を出す。受付の時間（既定は開始 5 分前〜5 分後。授業ごとに変えられる）は青く光る。
+          {/* 開始 5 分前〜授業の終わりは、いつも出席の操作を出す。受付の時間（開始 5 分前〜5 分後）は青く光る。
               パスワードの入力バー（QR もその中）。LMS は「出席」を押したときに読む。出欠ページのない授業は QR だけ */}
           {/* 区切りの線は出席の操作（パスワード欄）の上。出席率は線を付けず、その下に続ける */}
           {canAttend && s.attendanceId && (

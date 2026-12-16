@@ -32,9 +32,6 @@ export type TimetableRowLike = {
   attendance_id?: number | null;
   start_time?: string | null;
   end_time?: string | null;
-  /** 出席の受付の始まり・終わり（授業の開始から何分。null なら既定） */
-  attend_open?: number | null;
-  attend_close?: number | null;
   /** イレギュラーな授業回で変わった・足されたもの（当てはめた結果にだけ付く） */
   exception?: "change" | "extra";
   /** イレギュラーな授業回のメモ */
@@ -73,9 +70,6 @@ export type ClassSlot = {
   startTime: string | null;
   endTime: string | null;
   attendanceId: number | null;
-  /** 出席の受付の始まり・終わり（授業の開始から何分。null なら既定） */
-  attendOpen: number | null;
-  attendClose: number | null;
 };
 
 /**
@@ -150,9 +144,6 @@ export function resolveDay<T>(
           startTime: timeOf(p, "start") ?? same?.startTime ?? null,
           endTime: timeOf(p, "end") ?? same?.endTime ?? null,
           attendanceId: e.attendance_id ?? regular?.attendanceId ?? null,
-          // 受付の時刻は、その授業の既定値のまま（開始時刻が変われば、受付もいっしょに動く）
-          attendOpen: same?.attendOpen ?? regular?.attendOpen ?? null,
-          attendClose: same?.attendClose ?? regular?.attendClose ?? null,
         },
         same: sameRow,
         note: e.note,
@@ -176,7 +167,6 @@ export function applyExceptionsForDate<T extends TimetableRowLike>(
   const slotOf = (r: T): ClassSlot => ({
     courseId: r.id, name: r.name, teacher: r.teacher ?? null, period: r.period, classroom: r.classroom,
     startTime: r.start_time ?? null, endTime: r.end_time ?? null, attendanceId: r.attendance_id ?? null,
-    attendOpen: r.attend_open ?? null, attendClose: r.attend_close ?? null,
   });
   return resolveDay(rows.filter((r) => r.wday === wday), rows, exceptions, date, breaks, slotOf).flatMap((r): (T | TimetableRowLike)[] => {
     if (!isPlaced(r)) return r.kind === "cancel" ? [] : [{ ...r.row }];
@@ -190,8 +180,6 @@ export function applyExceptionsForDate<T extends TimetableRowLike>(
       attendance_id: r.slot.attendanceId,
       start_time: r.slot.startTime,
       end_time: r.slot.endTime,
-      attend_open: r.slot.attendOpen,
-      attend_close: r.slot.attendClose,
       exception: r.kind,
       exception_note: r.note,
     }];

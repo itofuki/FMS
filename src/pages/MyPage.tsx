@@ -48,9 +48,6 @@ type TimetableRpcData = {
   /** 管理者が調整した開始・終了の時刻（'HH:MM'）。本来の時限どおりなら null */
   start_time?: string | null;
   end_time?: string | null;
-  /** 出席の受付の始まり・終わり（授業の開始から何分）。既定どおりなら null */
-  attend_open?: number | null;
-  attend_close?: number | null;
 };
 
 // メニューの並び（名前は言語ごとの辞書の menu から）
@@ -232,8 +229,6 @@ export default function MyPage() {
               attendanceId: subject.attendance_id, // ★ RPCから取得した attendance_id を格納
               startTime: subject.start_time ?? null,
               endTime: subject.end_time ?? null,
-              attendOpen: subject.attend_open ?? null,
-              attendClose: subject.attend_close ?? null,
             });
           }
           return acc;
@@ -275,7 +270,7 @@ export default function MyPage() {
     }
 
     todaySubjects.forEach(subject => {
-      // 出席の受付の時間（既定は開始 5 分前〜5 分後。授業ごとに変えられる）の間に開いた場合
+      // 出席の受付の時間（開始 5 分前〜5 分後）の間に開いた場合
       if (inAttendAcceptance(subject, now) && !openedSubjects.includes(subject.id)) {
         const dbId = subject.id.split('-')[0];
         
