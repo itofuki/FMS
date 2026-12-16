@@ -40,7 +40,7 @@ PR を出す前に、型チェック・lint・テストを通す。CI（`.github
 - **授業の休み・休講・変更・補講は `class_events` 表**（kind = break / cancel / change / extra）。日ごとの計算は `_shared/exceptions.ts` の `resolveDay` に 1 つだけあり、画面とサーバーの両方で使う
 - **LMS の出欠**：出席を送るのは、モバイル用の `tool_mobile_get_content`（`mod_attendance` の `mobile_view_activity`）だけ（`src/lib/attendanceMark.ts`）。`mod_iledt_mark_attendance` は呼ばない。送ったあとは読み直して、記録できたかを確かめる
 - 出欠の QR は `…/mod/attendance/attendance.php?qrpass=<パスワード>&sessid=<回>`。`qrpass` は、その回の出席パスワードと同じ
-- 出席の画面を LMS に送らずに試すときは、URL に `?debugAttend=1` を付ける（パスワード `test` で「出席済み」）
+- 出席の画面を LMS に送らずに試すときは、URL に `?debugAttend=1` を付ける（「出席」を押すと仮の「受け付け中」の回になり、パスワード `test` で「出席済み」）。入力欄が出る時間・青く光る時間は本番と同じく時刻で決まるので、`?debugTime=11:37` などで時刻をずらす
 - 色は `src/index.css` のトークン（`bg-surface`・`text-fg`・`text-accent` など）を使う。`slate-900` などの色を直接書かない
 - コメントと画面の文言は日本語で、やさしい言葉で書く
 

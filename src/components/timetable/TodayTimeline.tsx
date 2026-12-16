@@ -5,10 +5,9 @@ import { useSearchParams } from 'react-router-dom';
 import { FiCoffee, FiCheckCircle, FiMapPin, FiUser } from 'react-icons/fi';
 import { BsQrCodeScan } from 'react-icons/bs';
 import { AttendForm } from '../AttendDialog';
-import { isDebugAttend } from '../../lib/debugAttend';
 import { breakPeriodLabel, type SchoolBreak } from '../../lib/schoolBreaks';
 import { type AttendanceMap } from '../../hooks/useAttendance';
-import { PERIODS, formatHm, formatMinutes, focusSubject, inAttendAcceptance, inAttendWindow, periodState, subjectTime, weekdayOf } from '../../lib/schedule';
+import { PERIODS, formatHm, formatMinutes, inAttendAcceptance, inAttendWindow, periodState, subjectTime, weekdayOf } from '../../lib/schedule';
 import { type Dict, useLang, useT } from '../../i18n';
 import type { Subject } from './types';
 import { isPersonal, attendTargetOf, subjectUrl } from './shared';
@@ -84,7 +83,6 @@ function buildTimeline(subjects: Subject[], tr: Dict): TimelineItem[] {
 export function TodayTimeline({ subjects, now, attendance, holiday }: { subjects: Subject[]; now: Date; attendance: AttendanceMap; holiday?: SchoolBreak }) {
   const tr = useT();
   const lang = useLang();
-  const focus = focusSubject(subjects, now);
   const items = buildTimeline(subjects, tr);
   // スマホでは右の列（授業中・次の授業）を出さないので、出席の操作はその授業の行に出す。QR は ?scan=1 で読み取りを始める
   const [, setSearchParams] = useSearchParams();
@@ -156,14 +154,13 @@ export function TodayTimeline({ subjects, now, attendance, holiday }: { subjects
         // 時刻は授業ごと（管理者が調整していればその時刻）
         const t = subjectTime(s)!;
         const state = periodState(t, now);
-        const isFocus = focus?.subject.id === s.id;
         const summary = s.attendanceId ? attendance[s.attendanceId] : undefined;
         // 時刻の色（週の表と同じ 2 色）: その日だけ変わった → オレンジ、そもそも本来の時限と違う → アクセント
         const dayChanged = !!(s.timeChanged || s.periodMoved);
         const timeColor = dayChanged ? 'text-warn' : (s.startTime || s.endTime) ? 'text-accent' : '';
         // その時限の欄に、開始 5 分前〜授業の終わりのあいだ、いつも出席の入力バーを出す（受付の時間になったら青く光る）
-        // 出席の見た目を試しているときは、時刻に関係なく次の授業（授業中の授業）に出す
-        const canAttend = inAttendWindow(s, now) || (isFocus && isDebugAttend());
+        // 出席を試すとき（?debugAttend=1）も同じ時間（時刻は ?debugTime= でずらせる）
+        const canAttend = inAttendWindow(s, now);
         return (
           <li
             key={s.id}

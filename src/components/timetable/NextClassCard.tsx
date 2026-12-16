@@ -8,7 +8,6 @@ import { SIDE_TITLE } from '../ChapterFrame';
 import { BsQrCodeScan } from 'react-icons/bs';
 import AttendPrompt from '../AttendPrompt';
 import { AttendForm } from '../AttendDialog';
-import { isDebugAttend } from '../../lib/debugAttend';
 import { readAttendPrompt, type AttendPromptInfo } from '../../lib/attendPrompt';
 import { breakPeriodLabel, type SchoolBreak } from '../../lib/schoolBreaks';
 import { type AttendanceMap } from '../../hooks/useAttendance';
@@ -89,7 +88,7 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
           {/* 開始 5 分前〜授業の終わりは、いつも出席の操作を出す。受付の時間（既定は開始 5 分前〜5 分後。授業ごとに変えられる）は青く光る。
               パスワードの入力バー（QR もその中）。LMS は「出席」を押したときに読む。出欠ページのない授業は QR だけ */}
           {/* 区切りの線は出席の操作（パスワード欄）の上。出席率は線を付けず、その下に続ける */}
-          {(canAttend || isDebugAttend()) && s.attendanceId && (
+          {canAttend && s.attendanceId && (
             <div className="mt-3 pt-1 border-t border-line">
               <AttendForm target={attendTargetOf(s)} inline onScan={() => setScanning(true)} accepting={inAttendAcceptance(s, now)} />
             </div>
@@ -108,7 +107,7 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
           )}
           {/* 出席率（パスワードの入力欄の下）。出席の操作がない時間は、ここに区切りの線を付ける */}
           {s.attendanceId && attendance[s.attendanceId] && (
-            <div className={`text-sm ${canAttend || isDebugAttend() ? 'mt-1.5' : 'mt-3 pt-2 border-t border-line'}`}>
+            <div className={`text-sm ${canAttend ? 'mt-1.5' : 'mt-3 pt-2 border-t border-line'}`}>
               <p className="text-fg-muted">{attendanceLabel(attendance[s.attendanceId], tr.timetable)}</p>
             </div>
           )}

@@ -16,15 +16,15 @@ export type OpenAttendance =
   | { session: OpenSession; form: SessionForm }
   | { session: null; recorded: RecordedSession | null };
 
-/** いま受け付けている回と入力画面。本人が押したときに refetch() で読む（見た目を試しているときだけ、すぐ出す） */
+/** いま受け付けている回と入力画面。本人が押したときに refetch() で読む（試すとき〔?debugAttend=1〕も、押したときに仮の回を返す） */
 export function useOpenAttendance(target: AttendTarget | null) {
   const token = getLmsSession()?.token ?? null;
-  // 見た目を試しているときは、LMS を読まずに「受け付け中」にする
+  // 試すときは、押したときに LMS を読まずに「受け付け中」の仮の回を返す
   const debug = isDebugAttend();
   return useQuery({
     queryKey: ['attendOpen', target?.cmid],
-    // LMS は自動では読まない（refetch() は enabled に関係なく読む）
-    enabled: debug && !!target,
+    // 自動では読まない（refetch() は enabled に関係なく読む）。光るかどうかは時刻で決める（AttendForm の accepting）
+    enabled: false,
     refetchOnWindowFocus: false,
     staleTime: Infinity,
     retry: false,
