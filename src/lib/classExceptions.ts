@@ -26,7 +26,6 @@ const courseOf = (s: Subject) => Number(s.id.split('-')[0]);
 const slotOf = (s: Subject): ClassSlot => ({
   courseId: courseOf(s), name: s.name, teacher: s.teacher, period: s.period, classroom: s.classroom,
   startTime: s.startTime ?? null, endTime: s.endTime ?? null, attendanceId: s.attendanceId ?? null,
-  attendOpen: s.attendOpen ?? null, attendClose: s.attendClose ?? null,
 });
 
 /**
@@ -53,8 +52,6 @@ export function applyClassExceptions(
       attendanceId: slot.attendanceId,
       startTime: slot.startTime,
       endTime: slot.endTime,
-      attendOpen: slot.attendOpen,
-      attendClose: slot.attendClose,
       status: r.kind,
       note: r.note,
       roomChanged: r.roomChanged,
