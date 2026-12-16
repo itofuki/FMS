@@ -699,12 +699,14 @@ export const ja = {
   push: {
     notRegistered: 'この端末の通知先が登録されていません。「この端末で受け取る」を一度オフにしてからオンにしてください。',
     testTitle: 'テスト通知',
-    testBody: 'FMSからの通知は正常に届いています。',
+    testBody: '通知は届いています。',
     classClass: '授業',
-    classTitle: (period: number, name: string) => `（テスト）${period}限「${name}」の出席の受付`,
-    classBody: (room: string | null) => `本物の通知は、出席の受付が始まったとき（ふつうは開始 5 分前）に届きます${room ? `（${room}）` : ''}。押すと FMS の時間割が開き、パスワードか QR コードで出席できます。`,
+    classTitle: (period: number, name: string) => `（テスト）出席受付中：${period}限 ${name}`,
+    classBody: (room: string | null) => `本物は開始 5 分前に届きます${room ? `・${room}` : ''}`,
     attendPage: '出席ページ',
     scanQr: 'QR を読み取る',
+    attendFms: 'FMS で出席',
+    attendLms: 'LMS の出席ページ',
   },
   /** 開発者（root）: メニューの表示 */
   rootMenus: {

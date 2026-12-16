@@ -7,7 +7,7 @@ import {
   classUrl, dueClasses, formatRemaining, isDeadlineReminderDue, isNearAnyClassStart, toJst,
 } from "../_shared/reminders.ts";
 import { applyExceptionsForDate, type ClassException, type SchoolBreak } from "../_shared/exceptions.ts";
-import { localeUrl, messages, type Lang } from "../_shared/messages.ts";
+import { formatDue, localeUrl, messages, type Lang } from "../_shared/messages.ts";
 
 const schedulerSecret = Deno.env.get("NOTIFY_SCHEDULER_SECRET");
 
@@ -59,8 +59,8 @@ async function runDeadlineReminders(supabase: SupabaseClient, now: Date) {
     await sendToUser(supabase, d.user_id, ({ lang }) => {
       const t = messages(lang);
       return {
-        title: t.deadlineTitle(formatRemaining(deadlineMs - now.getTime(), lang)),
-        body: t.deadlineBody(d.title),
+        title: t.deadlineTitle(d.title),
+        body: t.deadlineBody(formatDue(deadlineMs, lang), formatRemaining(deadlineMs - now.getTime(), lang)),
         url: d.url || localeUrl(lang, "/mypage?tab=assignments"),
         tag: `deadline:${d.uid}`,
         actions: [{ action: "open", title: t.open }, { action: "dismiss", title: t.close }],
@@ -142,31 +142,33 @@ async function runClassReminders(supabase: SupabaseClient, now: Date) {
     for (const { row: subject, date, startLabel, openLabel, closeLabel } of dueClasses(now, todayRows)) {
       if (!(await claim(supabase, user_id, "class", `${date}:${subject.period}`))) continue;
 
-      // QR を読み取るボタンはスマホだけ（パソコンのカメラで QR は読まないため）
+      // スマホは短く（受付の終わりと教室）、ボタンは「QR を読み取る」「出席ページ」。
+      // PC は受付の時間と開始も出し、ボタンは「FMS で出席」「LMS の出席ページ」（PC のカメラで QR は読まないため、QR は出さない）
       await sendToUser(supabase, user_id, async ({ lang, mobile }) => {
         const t = messages(lang);
         // 臨時授業の名前は、その言語の訳（なければ日本語）。LMS の授業は LMS の名前のまま
         const name = lang === "ja" ? subject.name
           : (await rowsFor(lang)).find((r) => r.id === subject.id && r.period === subject.period)?.name ?? subject.name;
+        // 臨時授業（id が負の数）は LMS にないので、出席ページのリンクは付けない
+        const lmsUrl = subject.id > 0 ? classUrl(subject.id, subject.attendance_id) : null;
+        // 本文を押したとき（iPhone は通知にボタンがないので必ずこちら）: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
+        const fmsUrl = localeUrl(lang, "/mypage?" + new URLSearchParams({
+          tab: "timetable", attend: "1", name, period: String(subject.period),
+          start: startLabel, room: subject.classroom ?? "", link: lmsUrl ?? "",
+        }).toString());
+        const qrUrl = localeUrl(lang, "/mypage?tab=timetable&scan=1");
         return {
           title: t.classTitle(subject.period, name),
-          body: t.classBody(openLabel, closeLabel, startLabel, subject.classroom),
-          // 本文を押したとき（iPhone は通知にボタンがないので必ずこちら）: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
-          // 臨時授業（id が負の数）は LMS にないので、出席ページのリンクは付けない
-          url: localeUrl(lang, "/mypage?" + new URLSearchParams({
-            tab: "timetable", attend: "1", name, period: String(subject.period),
-            start: startLabel, room: subject.classroom ?? "", link: subject.id > 0 ? classUrl(subject.id, subject.attendance_id) : "",
-          }).toString()),
+          body: mobile ? t.classBody(closeLabel, subject.classroom) : t.classBodyPc(openLabel, closeLabel, startLabel, subject.classroom),
+          url: fmsUrl,
           tag: `class:${date}:${subject.period}`,
-          // 通知の上で出席のしかたを選ぶ（ボタンは対応する端末だけ）
-          actions: [
-            ...(subject.id > 0 ? [{ action: "attend", title: t.attendPage }] : []),
-            ...(mobile ? [{ action: "qr", title: t.scanQr }] : []),
-          ],
-          actionUrls: {
-            ...(subject.id > 0 ? { attend: classUrl(subject.id, subject.attendance_id) } : {}),
-            ...(mobile ? { qr: localeUrl(lang, "/mypage?tab=timetable&scan=1") } : {}),
-          },
+          // 通知の上で出席のしかたを選ぶ（ボタンは対応する端末だけ。iPhone には出ない）
+          actions: mobile
+            ? [{ action: "qr", title: t.scanQr }, ...(lmsUrl ? [{ action: "attend", title: t.attendPage }] : [])]
+            : [{ action: "fms", title: t.attendFms }, ...(lmsUrl ? [{ action: "attend", title: t.attendLms }] : [])],
+          actionUrls: mobile
+            ? { qr: qrUrl, ...(lmsUrl ? { attend: lmsUrl } : {}) }
+            : { fms: fmsUrl, ...(lmsUrl ? { attend: lmsUrl } : {}) },
         };
       });
       sent++;

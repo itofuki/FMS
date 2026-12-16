@@ -147,20 +147,25 @@ export async function sendClassTestPush(userId: string) {
   const t = dictOf(lang).push;
   const name = s?.name ?? t.classClass;
   const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  // 本文を押したとき（iPhone はこちら）: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
+  const fmsUrl = localePath(lang, '/mypage?' + new URLSearchParams({
+    tab: 'timetable', attend: '1', name, period: String(s?.period ?? 1),
+    start: '', room: s?.classroom ?? '', link: attendUrl,
+  }).toString());
   const { data, error } = await supabase.functions.invoke('send-push', {
     body: {
       user_id: userId,
       title: t.classTitle(s?.period ?? 1, name),
       body: t.classBody(s?.classroom ?? null),
-      // 本文を押したとき（iPhone はこちら）: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
-      url: localePath(lang, '/mypage?' + new URLSearchParams({
-        tab: 'timetable', attend: '1', name, period: String(s?.period ?? 1),
-        start: '', room: s?.classroom ?? '', link: attendUrl,
-      }).toString()),
+      url: fmsUrl,
       tag: 'class:test',
-      // QR を読み取るボタンはスマホだけ（本物の通知と同じ。パソコンのカメラで QR は読まないため）
-      actions: [{ action: 'attend', title: t.attendPage }, ...(mobile ? [{ action: 'qr', title: t.scanQr }] : [])],
-      actionUrls: { attend: attendUrl, ...(mobile ? { qr: localePath(lang, '/mypage?tab=timetable&scan=1') } : {}) },
+      // ボタンは本物の通知と同じ: スマホは「QR を読み取る」「出席ページ」、PC は「FMS で出席」「LMS の出席ページ」
+      actions: mobile
+        ? [{ action: 'qr', title: t.scanQr }, { action: 'attend', title: t.attendPage }]
+        : [{ action: 'fms', title: t.attendFms }, { action: 'attend', title: t.attendLms }],
+      actionUrls: mobile
+        ? { qr: localePath(lang, '/mypage?tab=timetable&scan=1'), attend: attendUrl }
+        : { fms: fmsUrl, attend: attendUrl },
     },
   });
   if (error) throw error;

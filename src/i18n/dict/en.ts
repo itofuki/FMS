@@ -668,12 +668,14 @@ export const en: Dict = {
   push: {
     notRegistered: 'This device is not registered for notifications. Turn “Receive on this device” off and on again.',
     testTitle: 'Test notification',
-    testBody: 'Notifications from FMS are working.',
+    testBody: 'Notifications are working.',
     classClass: 'Class',
-    classTitle: (period: number, name: string) => `(Test) Check-in open: Period ${period} “${name}”`,
-    classBody: (room: string | null) => `The real reminder arrives when check-in opens (usually 5 min before class)${room ? ` (${room})` : ''}. Tap to open your FMS timetable and check in with a password or QR code.`,
+    classTitle: (period: number, name: string) => `(Test) Check in now: P${period} ${name}`,
+    classBody: (room: string | null) => `The real one arrives 5 min before class${room ? ` · ${room}` : ''}`,
     attendPage: 'Attendance page',
     scanQr: 'Scan QR',
+    attendFms: 'Check in on FMS',
+    attendLms: 'LMS attendance page',
   },
   rootMenus: {
     toggleFailed: (label: string, msg: string) => `Could not change visibility of ${label}: ${msg}`,
