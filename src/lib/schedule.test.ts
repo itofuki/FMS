@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { periodState, minutesLeft, focusPeriod, formatMinutes, mondayOf, toYmd, weekdayOf, currentPeriodLabel, parseDebugTime, jstYmd, subjectTime, focusSubject, inAttendAcceptance, inAttendWindow, parseAttendOffset } from './schedule';
+import { periodState, minutesLeft, focusPeriod, formatMinutes, mondayOf, toYmd, weekdayOf, currentPeriodLabel, parseDebugTime, jstYmd, subjectTime, focusSubject, inAttendAcceptance, inAttendWindow } from './schedule';
 
 // 2026-11-17 は火曜日
 const at = (h: number, m: number, day = 17) => new Date(2026, 10, day, h, m);
@@ -112,7 +112,7 @@ describe('授業ごとの時刻（管理者が調整した時刻）', () => {
 describe('出席の受付の時間（授業ごと）', () => {
   const p1 = { period: 1 }; // 9:15〜10:45
 
-  it('既定では、受付は開始 5 分前〜5 分後（「自動で開く」に使う）', () => {
+  it('受付は開始 5 分前〜5 分後（青く光る・「自動で開く」に使う）', () => {
     expect(inAttendAcceptance(p1, at(9, 9))).toBe(false);
     expect(inAttendAcceptance(p1, at(9, 10))).toBe(true);
     expect(inAttendAcceptance(p1, at(9, 19))).toBe(true);
@@ -126,26 +126,13 @@ describe('出席の受付の時間（授業ごと）', () => {
     expect(inAttendWindow(p1, at(10, 45))).toBe(false);
   });
 
-  it('授業ごとの受付（開始 10 分後〜20 分後）と、調整した開始時刻に合わせる', () => {
-    const late = { period: 1, attendOpen: 10, attendClose: 20 };
-    // 受付が遅くても、入力バーは開始 5 分前から出す（光るのは受付の時間だけ）
-    expect(inAttendWindow(late, at(9, 10))).toBe(true);
-    expect(inAttendAcceptance(late, at(9, 10))).toBe(false);
-    // 受付が早ければ、入力バーもそこから出す
-    expect(inAttendWindow({ period: 1, attendOpen: -15 }, at(9, 0))).toBe(true);
-    expect(inAttendWindow({ period: 1, attendOpen: -15 }, at(8, 59))).toBe(false);
-    expect(inAttendAcceptance(late, at(9, 25))).toBe(true);
-    expect(inAttendAcceptance(late, at(9, 35))).toBe(false);
-    expect(inAttendAcceptance({ period: 1, startTime: '09:30' }, at(9, 25))).toBe(true);
-  });
-
-  it('管理画面の分の入力を数にする（全角・マイナスの記号も受け付ける）', () => {
-    expect(parseAttendOffset('')).toBeNull();
-    expect(parseAttendOffset(' -5 ')).toBe(-5);
-    expect(parseAttendOffset('－１０')).toBe(-10);
-    expect(parseAttendOffset('−3')).toBe(-3);
-    expect(parseAttendOffset('+15')).toBe(15);
-    expect(parseAttendOffset('5分')).toBeNaN();
+  it('調整した開始時刻（9:30）に合わせる', () => {
+    const shifted = { period: 1, startTime: '09:30' };
+    expect(inAttendAcceptance(shifted, at(9, 24))).toBe(false);
+    expect(inAttendAcceptance(shifted, at(9, 25))).toBe(true);
+    expect(inAttendAcceptance(shifted, at(9, 35))).toBe(false);
+    expect(inAttendWindow(shifted, at(9, 20))).toBe(false);
+    expect(inAttendWindow(shifted, at(9, 50))).toBe(true);
   });
 });
 

@@ -792,15 +792,6 @@ export const ja = {
     resetTimes: 'すべて本来の時刻に戻す',
     timesHint: '時刻が空の時限は本来の時刻、教室が空の時限は「教室（全時限）」です。時間割・授業前の通知・カレンダー連携がこれに合います。',
     example: '例: 353',
-    attendLegend: '出席の受付（授業の開始から何分）',
-    attendOpenLabel: '出席の受付の始まり（授業の開始から何分）',
-    attendCloseLabel: '出席の受付の終わり（授業の開始から何分）',
-    minutes: '分',
-    attendHint: '開始より前はマイナス（例: -5 は 5 分前）。空なら 5 分前〜5 分後です。受付が始まると授業前の通知が届き、出席の入力欄が出ます。',
-    attendRange: '受付の分は -60〜120 の数で入れてください',
-    attendOrder: '受付の終わりは、始まりより後にしてください',
-    attendOffset: (n: number) => (n < 0 ? `開始${-n}分前` : n === 0 ? '開始時刻' : `開始${n}分後`),
-    attendIs: (from: string, to: string) => `出席の受付 ${from}〜${to}`,
   },
   /** 管理者: テスト対策の問題の登録（管理者モード・写真から問題を作る） */
   quizAdmin: {

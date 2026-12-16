@@ -16,7 +16,7 @@ const ja = {
   deadlineBody: (title: string) => `「${title}」が未完了です。提出済みの場合はFMSを開くと更新されます。`,
   open: "開く",
   close: "閉じる",
-  /** 授業の出席の受付が始まったとき（受付の時刻は授業ごと。既定は開始 5 分前〜5 分後） */
+  /** 授業の出席の受付（開始 5 分前〜5 分後）が始まったとき */
   classTitle: (period: number, name: string) => `${period}限「${name}」の出席の受付`,
   classBody: (open: string, close: string, start: string, room: string | null) =>
     `受付は ${open}〜${close}（${start} 開始${room ? `・${room}` : ""}）。押すと FMS の時間割が開き、パスワードか QR コードで出席できます。`,
