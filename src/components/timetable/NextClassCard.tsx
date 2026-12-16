@@ -12,7 +12,7 @@ import { isDebugAttend } from '../../lib/debugAttend';
 import { readAttendPrompt, type AttendPromptInfo } from '../../lib/attendPrompt';
 import { breakPeriodLabel, type SchoolBreak } from '../../lib/schoolBreaks';
 import { type AttendanceMap } from '../../hooks/useAttendance';
-import { formatHm, focusSubject, inAttendWindow, subjectTime, weekdayOf } from '../../lib/schedule';
+import { formatHm, focusSubject, inAttendAcceptance, inAttendWindow, subjectTime, weekdayOf } from '../../lib/schedule';
 import { useLang, useT } from '../../i18n';
 
 import type { Subject } from './types';
@@ -72,7 +72,7 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
   const focus = focusSubject(subjects, now);
   const s = focus?.subject;
   const t = s ? subjectTime(s) : undefined;
-  // 出席の操作を出す時間（受付の始まり〜授業の終わり。受付の時刻は授業ごと）
+  // 出席の操作を出す時間（開始 5 分前〜授業の終わり。受付の時間は青く光らせる）
   const canAttend = !!s && inAttendWindow(s, now);
   return (
     <div className="px-4 sm:px-5 py-4">
@@ -86,12 +86,12 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
               ? <>{tr.timetable.until(formatHm(t.end))}</>
               : <>{tr.timetable.starts(formatHm(t.start))}</>}
           </p>
-          {/* 出席の受付の始まり（既定は開始 5 分前。授業ごとに変えられる）〜授業の終わりだけ、出席の操作を出す。
+          {/* 開始 5 分前〜授業の終わりは、いつも出席の操作を出す。受付の時間（既定は開始 5 分前〜5 分後。授業ごとに変えられる）は青く光る。
               パスワードの入力バー（QR もその中）。LMS は「出席」を押したときに読む。出欠ページのない授業は QR だけ */}
           {/* 区切りの線は出席の操作（パスワード欄）の上。出席率は線を付けず、その下に続ける */}
           {(canAttend || isDebugAttend()) && s.attendanceId && (
             <div className="mt-3 pt-1 border-t border-line">
-              <AttendForm target={attendTargetOf(s)} inline onScan={() => setScanning(true)} />
+              <AttendForm target={attendTargetOf(s)} inline onScan={() => setScanning(true)} accepting={inAttendAcceptance(s, now)} />
             </div>
           )}
           {canAttend && !s.attendanceId && (

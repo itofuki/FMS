@@ -117,14 +117,20 @@ export function inAttendAcceptance(s: Parameters<typeof attendTimes>[0], now: Da
   return !!w && n >= w.open && n < w.close;
 }
 
+/** 出席の入力バーを、授業の開始の何分前から出すか */
+export const ATTEND_INPUT_LEAD_MIN = 5;
+
 /**
- * 出席の入力バー（パスワード・QR）を出す時間か: 受付の始まりから、授業の終わり（受付がもっと長ければ受付の終わり）まで。
- * 先生が受付を遅らせたり延ばしたりすることがあるので、受付の終わりのあとも授業中は出しておく（押したときに、受け付けているか読む）
+ * 出席の入力バー（パスワード・QR）を、その時限の欄に出す時間か: 開始 5 分前から授業の終わりまで、いつも出す。
+ * 受付が授業ごとにそれより早い・遅いときは、受付の始まり・終わりまで広げる。
+ * 受付の時間かどうかは、青く光らせるのに使う（inAttendAcceptance）。LMS は「出席」を押したときに読む
  */
 export function inAttendWindow(s: Parameters<typeof attendTimes>[0], now: Date): boolean {
+  const t = subjectTime(s);
   const w = attendTimes(s);
+  if (!t || !w) return false;
   const n = minutesOf(now);
-  return !!w && n >= w.open && n < Math.max(w.end, w.close);
+  return n >= Math.min(toMin(t.start) - ATTEND_INPUT_LEAD_MIN, w.open) && n < Math.max(w.end, w.close);
 }
 
 /** 出席の受付の分（管理画面の入力）を数にする（全角の数字・マイナスも受け付ける）。空なら null、読めなければ NaN */
