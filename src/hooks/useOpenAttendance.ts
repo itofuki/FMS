@@ -9,7 +9,11 @@ import { getLmsSession } from '../lib/lms';
 import { debugOpenSession, isDebugAttend } from '../lib/debugAttend';
 import { fetchSessionForm, readAttendanceView, type OpenSession, type RecordedSession, type SessionForm } from '../lib/attendanceMark';
 
-export type AttendTarget = { name: string; cmid: number; courseId: number; url: string; subtitle?: string };
+export type AttendTarget = {
+  name: string; cmid: number; courseId: number; url: string; subtitle?: string;
+  /** 時間割の時限から開いたとき: その時限の入力欄が出始める時刻（日本時間の 0 時からの分）。これより前に入れた出席は、この時限の分にしない */
+  opensAt?: number;
+};
 
 /** 読んだ結果: 受け付け中の回があればその回と入力画面。なければ、もう記録された回（最後のもの） */
 export type OpenAttendance =

@@ -90,7 +90,7 @@ export function NextClassCard({ subjects, now, attendance, onShowToday, holiday 
           {/* 区切りの線は出席の操作（パスワード欄）の上。出席率は線を付けず、その下に続ける */}
           {canAttend && s.attendanceId && (
             <div className="mt-3 pt-1 border-t border-line">
-              <AttendForm target={attendTargetOf(s)} inline onScan={() => setScanning(true)} accepting={inAttendAcceptance(s, now)} />
+              <AttendForm key={s.id} target={attendTargetOf(s)} inline onScan={() => setScanning(true)} accepting={inAttendAcceptance(s, now)} />
             </div>
           )}
           {canAttend && !s.attendanceId && (

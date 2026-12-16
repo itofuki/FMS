@@ -3,6 +3,7 @@
  *   - AttendForm        : パスワード（と、あれば出欠の状態）を入れて送る。時間割の行の中にそのまま出す（ボタンを押さずに入れられる）
  *   - AttendDialog      : 通知から来たときなどの、下から出る画面（中身は AttendForm）
  * 送ったあと LMS を読み直して、記録できたかを確かめる。記録できた回は端末に覚えておき「出席済み」と出す。
+ * 時間割の行の中では、出席済みでも入力欄は消さない（覚え違いで入れられなくなるのを避ける）。「出席済み」と添え、青く光らせない。
  * 確かめられないときは出席ページへのリンクを出す（今までどおり LMS で入れられる）。
  */
 import { normalizeTyped } from '../lib/shortcuts';
@@ -15,29 +16,27 @@ import { getLmsSession } from '../lib/lms';
 import { submitAttendance, type AttendanceQr, type RecordedSession } from '../lib/attendanceMark';
 import { debugSubmit, isDebugAttend } from '../lib/debugAttend';
 import { addAttendLog } from '../lib/attendanceLog';
+import { formatAttendDone, isAttendDoneFor, parseAttendDone, type AttendDone } from '../lib/attendDone';
+import { nowInJst } from '../lib/schedule';
 import { useOpenAttendance, type AttendTarget } from '../hooks/useOpenAttendance';
 import { useDialog } from '../hooks/useDialog';
 import { useT } from '../i18n';
 import { useWhatsNewNotice } from '../lib/whatsNew';
 import Coachmark from './Coachmark';
 
-/** FMS から出席を入れた日（出欠ページごと）。同じ日に開き直しても「出席済み」と出す */
+/** FMS から出席を入れた回と時刻（出欠ページごと・その日だけ。中身は ../lib/attendDone.ts） */
 const doneKey = (cmid: number) => `fms_attended_${cmid}`;
 const todayStr = () => new Date().toLocaleDateString('sv-SE');
-/**
- * 今日 FMS から出席を入れた回（sessid）。記録したあとも LMS が「出席を送信」ボタンを残すことがあるので、
- * その回には入力を出さずに「出席済み」と出す。以前の形（日付だけ）なら回は分からないので -1
- */
-const readDone = (cmid: number): number | null => {
+const nowMinutes = () => { const d = nowInJst(); return d.getHours() * 60 + d.getMinutes(); };
+const readDone = (cmid: number): AttendDone | null => {
   try {
-    const [day, sessid] = (localStorage.getItem(doneKey(cmid)) ?? '').split(':');
-    return day === todayStr() ? Number(sessid ?? -1) : null;
+    return parseAttendDone(localStorage.getItem(doneKey(cmid)), todayStr());
   } catch {
     return null;
   }
 };
 const writeDone = (cmid: number, sessid: number) => {
-  try { localStorage.setItem(doneKey(cmid), `${todayStr()}:${sessid}`); } catch { /* 覚えられなくても記録は LMS にある */ }
+  try { localStorage.setItem(doneKey(cmid), formatAttendDone(todayStr(), sessid, nowMinutes())); } catch { /* 覚えられなくても記録は LMS にある */ }
 };
 
 // カメラで QR・黒板のパスワードを読む画面（開いたときだけ読み込む）
@@ -73,12 +72,13 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr, accepti
   const [qrSessid, setQrSessid] = useState<number | null>(qr?.sessid ?? null);
   const [status, setStatus] = useState('');
   const [sending, setSending] = useState(false);
-  const [done, setDone] = useState(() => !isDebugAttend() && readDone(target.cmid) !== null);
+  // 同じ授業が続くとき（2・3・4 限など）は出欠ページが同じなので、この時限の欄が出てから入れたときだけ「出席済み」にする
+  const [done, setDone] = useState(() => !isDebugAttend() && isAttendDoneFor(readDone(target.cmid), { opensAt: target.opensAt, qrSessid: qr?.sessid }));
   const [error, setError] = useState<'password' | 'needPassword' | 'unknown' | 'closed' | 'otherSession' | null>(null);
   // 押したときに読んだら、受け付け中の回はなく、もう記録されていた回（LMS が出している状態の文字）
   const [recorded, setRecorded] = useState<RecordedSession | null>(null);
   // この画面で出席を送れた回（読み直しが終わるまでのあいだも、入力を出さない）
-  const [sentSessid, setSentSessid] = useState<number | null>(() => (isDebugAttend() ? null : readDone(target.cmid)));
+  const [sentSessid, setSentSessid] = useState<number | null>(() => (isDebugAttend() ? null : readDone(target.cmid)?.sessid ?? null));
   // カメラ（QR・黒板のパスワード）を開いているか
   const [readingText, setReadingText] = useState(false);
   // QR コードで出席できることを、カメラのボタンを囲んで知らせる（新しい機能のうちだけ）
@@ -111,7 +111,12 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr, accepti
       const read = await open.refetch();
       if (read.isError) throw read.error;
       const current = read.data;
-      if (!current || !current.session || current.session.sessid === sentSessid) {
+      if (current?.session && current.session.sessid === sentSessid) {
+        // もう入れた回（記録したあとも LMS がボタンを残すことがある）: 送り直さず「出席済み」と出す
+        setDone(true);
+        return;
+      }
+      if (!current || !current.session) {
         if (current && !current.session && current.recorded) {
           // 受け付け中の回はなく、記録された回がある（自動で付いた・前に付けた）: LMS の状態をそのまま出す
           setRecorded(current.recorded);
@@ -142,6 +147,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr, accepti
         if (!debug) writeDone(target.cmid, current.session.sessid);
         setSentSessid(current.session.sessid);
         setDone(true);
+        setPassword('');
         queryClient.invalidateQueries({ queryKey: ['attendOpen', target.cmid] });
         onDone?.();
       } else setError(r.reason);
@@ -165,13 +171,15 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr, accepti
   const isOpen = !!opened;
   // 青く光らせるか: 押して読んだら受け付け中だったとき。読む前でも、受付の時間なら光らせる
   // （押して読んだら受け付けていなかった・もう記録されていたときは光らせない）
-  const lit = isOpen || (accepting && !open.data && error !== 'closed' && !recorded);
+  // 出席済みのときも光らせない（もう入れたことが、ひと目で分かるように）
+  const lit = isOpen || (accepting && !done && !open.data && error !== 'closed' && !recorded);
   // まだ読んでいないときは、パスワードの欄を出しておく（要らない回でも「出席」は押せる）
   const form = opened ? opened.form : { needsPassword: true, statuses: [] as { id: string; label: string }[] };
   // 時間割の行の中: 出席の時間帯（10 分前〜授業中）は、受付前でもいつもバーを出す（元の「出席する」と同じ時間帯）。
   // 受付前は色を付けず、送ったときにまだ受け付けていなければそう出す。出席済みなら「出席済み」
   // 時間割の行の中・下から出る画面のどちらも、LMS に接続していれば入力を出す（読むのは押したとき）
-  const showForm = isOpen || (!done && (!!token || isDebugAttend()));
+  // 時間割の行の中は、出席済みでも入力欄を出したままにする（「出席済み」と添える）。下から出る画面・QR は、済んだら「出席済み」だけ
+  const showForm = isOpen || ((inline || !done) && (!!token || isDebugAttend()));
   if (showForm) {
     // まだ読んでいないときは、空でも押せる（パスワードの要らない回のため。要る回なら、読んだあとで入れてもらう）
     const canSend = !isOpen || ((!form.needsPassword || password.trim() !== '') && (form.statuses.length === 0 || status !== ''));
@@ -244,6 +252,7 @@ export function AttendForm({ target, inline = false, onScan, onDone, qr, accepti
           {error === 'password' && <p className="mt-1 text-xs font-semibold text-down">{t.attend.wrongPassword}</p>}
           {error === 'needPassword' && <p className="mt-1 text-xs font-semibold text-down">{t.attend.needPassword}</p>}
           {recorded && <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-up"><FiCheckCircle size={13} aria-hidden="true" />{t.attend.recorded(recorded.status)}</p>}
+          {done && !isOpen && !error && !recorded && <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-up"><FiCheckCircle size={13} aria-hidden="true" />{t.attend.done}</p>}
           {error === 'closed' && <p className="mt-1 text-xs font-semibold text-warn">{t.attend.notAccepting}</p>}
           {error === 'otherSession' && <p className="mt-1 text-xs font-semibold text-down">{otherSessionText}</p>}
           {error === 'unknown' && <p className="mt-1 text-xs font-semibold text-down">{t.attend.unknown} <LmsLink url={target.url} /></p>}
