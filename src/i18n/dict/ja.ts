@@ -702,11 +702,8 @@ export const ja = {
     testBody: '通知は届いています。',
     classClass: '授業',
     classTitle: (period: number, name: string) => `（テスト）出席受付中：${period}限 ${name}`,
-    classBody: (room: string | null) => `本物は開始 5 分前に届きます${room ? `・${room}` : ''}`,
-    attendPage: '出席ページ',
-    scanQr: 'QR を読み取る',
-    attendFms: 'FMS で出席',
-    attendLms: 'LMS の出席ページ',
+    /** 授業の時間と教室（例: 10:55〜12:25・353） */
+    classBody: (start: string, end: string, room: string | null) => `${start}〜${end}${room ? `・${room}` : ''}`,
   },
   /** 開発者（root）: メニューの表示 */
   rootMenus: {

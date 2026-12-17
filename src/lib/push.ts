@@ -4,6 +4,7 @@
 import { supabase } from './supabaseClient';
 import { langFromPath, localePath } from '../i18n/lang';
 import { dictOf } from '../i18n/dicts';
+import { periodTime } from './schedule';
 
 /** 今開いている画面の言語（通知の文言の言語。端末ごとにサーバーへ登録する） */
 const pageLang = () => langFromPath(window.location.pathname);
@@ -132,7 +133,7 @@ export async function sendTestPush(userId: string) {
 }
 
 /**
- * 授業の出席の受付が始まったときの通知を、今すぐ試しに送る（本物と同じ見た目・ボタン・開く場所）。
+ * 授業の出席の受付が始まったときの通知を、今すぐ試しに送る（本物と同じ見た目・開く場所）。
  * 自分の時間割から、出席ページのある授業（なければ最初の授業）を選んで使う。
  */
 export async function sendClassTestPush(userId: string) {
@@ -146,8 +147,10 @@ export async function sendClassTestPush(userId: string) {
   const lang = pageLang();
   const t = dictOf(lang).push;
   const name = s?.name ?? t.classClass;
-  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-  // 本文を押したとき（iPhone はこちら）: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
+  // 本文は授業の時間と教室（本物と同じ）
+  const p = periodTime(s?.period ?? 1);
+  const hm = (v: { h: number; m: number }) => `${v.h}:${String(v.m).padStart(2, '0')}`;
+  // 押したとき: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
   const fmsUrl = localePath(lang, '/mypage?' + new URLSearchParams({
     tab: 'timetable', attend: '1', name, period: String(s?.period ?? 1),
     start: '', room: s?.classroom ?? '', link: attendUrl,
@@ -156,16 +159,10 @@ export async function sendClassTestPush(userId: string) {
     body: {
       user_id: userId,
       title: t.classTitle(s?.period ?? 1, name),
-      body: t.classBody(s?.classroom ?? null),
+      body: p ? t.classBody(hm(p.start), hm(p.end), s?.classroom ?? null) : (s?.classroom ?? ''),
       url: fmsUrl,
       tag: 'class:test',
-      // ボタンは本物の通知と同じ: スマホは「QR を読み取る」「出席ページ」、PC は「FMS で出席」「LMS の出席ページ」
-      actions: mobile
-        ? [{ action: 'qr', title: t.scanQr }, { action: 'attend', title: t.attendPage }]
-        : [{ action: 'fms', title: t.attendFms }, { action: 'attend', title: t.attendLms }],
-      actionUrls: mobile
-        ? { qr: localePath(lang, '/mypage?tab=timetable&scan=1'), attend: attendUrl }
-        : { fms: fmsUrl, attend: attendUrl },
+      // ボタンは付けない（本物と同じ）
     },
   });
   if (error) throw error;

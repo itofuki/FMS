@@ -83,17 +83,17 @@ type AttendRow = { id: number; wday: string; period: number; start_time?: string
  */
 export function dueClasses<T extends AttendRow>(
   now: Date, rows: T[],
-): { row: T; date: string; startLabel: string; openLabel: string; closeLabel: string }[] {
+): { row: T; date: string; startLabel: string; endLabel: string; openLabel: string; closeLabel: string }[] {
   const { date, wday, minutes } = toJst(now);
   if (wday === "Sat" || wday === "Sun") return [];
   const today = rows.filter((r) => r.wday === wday);
-  const result: { row: T; date: string; startLabel: string; openLabel: string; closeLabel: string }[] = [];
+  const result: { row: T; date: string; startLabel: string; endLabel: string; openLabel: string; closeLabel: string }[] = [];
   for (const r of today) {
     const t = classMinutes(r);
     if (!t) continue;
     const w = attendWindow(t.start);
     if (minutes >= w.open && minutes < w.close) {
-      result.push({ row: r, date, startLabel: minutesLabel(t.start), openLabel: minutesLabel(w.open), closeLabel: minutesLabel(w.close) });
+      result.push({ row: r, date, startLabel: minutesLabel(t.start), endLabel: minutesLabel(t.end), openLabel: minutesLabel(w.open), closeLabel: minutesLabel(w.close) });
     }
   }
   return result;

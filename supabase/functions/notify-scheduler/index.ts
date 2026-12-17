@@ -139,36 +139,27 @@ async function runClassReminders(supabase: SupabaseClient, now: Date) {
     const todayRows = await rowsFor("ja");
     // 開始時刻は授業ごと（管理者が調整していればその時刻）
     // 受付（開始 5 分前〜5 分後。開始時刻は授業ごと）が始まったら知らせる
-    for (const { row: subject, date, startLabel, openLabel, closeLabel } of dueClasses(now, todayRows)) {
+    for (const { row: subject, date, startLabel, endLabel } of dueClasses(now, todayRows)) {
       if (!(await claim(supabase, user_id, "class", `${date}:${subject.period}`))) continue;
 
-      // スマホは短く（受付の終わりと教室）、ボタンは「QR を読み取る」「出席ページ」。
-      // PC は受付の時間と開始も出し、ボタンは「FMS で出席」「LMS の出席ページ」（PC のカメラで QR は読まないため、QR は出さない）
-      await sendToUser(supabase, user_id, async ({ lang, mobile }) => {
+      // 本文は授業の時間と教室（スマホと PC で同じ）。ボタンは付けず、押したら FMS を開く
+      await sendToUser(supabase, user_id, async ({ lang }) => {
         const t = messages(lang);
         // 臨時授業の名前は、その言語の訳（なければ日本語）。LMS の授業は LMS の名前のまま
         const name = lang === "ja" ? subject.name
           : (await rowsFor(lang)).find((r) => r.id === subject.id && r.period === subject.period)?.name ?? subject.name;
         // 臨時授業（id が負の数）は LMS にないので、出席ページのリンクは付けない
         const lmsUrl = subject.id > 0 ? classUrl(subject.id, subject.attendance_id) : null;
-        // 本文を押したとき（iPhone は通知にボタンがないので必ずこちら）: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
+        // 押したとき: FMS の時間割を開き、その授業の行（パスワード欄）へ移る
         const fmsUrl = localeUrl(lang, "/mypage?" + new URLSearchParams({
           tab: "timetable", attend: "1", name, period: String(subject.period),
           start: startLabel, room: subject.classroom ?? "", link: lmsUrl ?? "",
         }).toString());
-        const qrUrl = localeUrl(lang, "/mypage?tab=timetable&scan=1");
         return {
           title: t.classTitle(subject.period, name),
-          body: mobile ? t.classBody(closeLabel, subject.classroom) : t.classBodyPc(openLabel, closeLabel, startLabel, subject.classroom),
+          body: t.classBody(startLabel, endLabel, subject.classroom),
           url: fmsUrl,
           tag: `class:${date}:${subject.period}`,
-          // 通知の上で出席のしかたを選ぶ（ボタンは対応する端末だけ。iPhone には出ない）
-          actions: mobile
-            ? [{ action: "qr", title: t.scanQr }, ...(lmsUrl ? [{ action: "attend", title: t.attendPage }] : [])]
-            : [{ action: "fms", title: t.attendFms }, ...(lmsUrl ? [{ action: "attend", title: t.attendLms }] : [])],
-          actionUrls: mobile
-            ? { qr: qrUrl, ...(lmsUrl ? { attend: lmsUrl } : {}) }
-            : { fms: fmsUrl, ...(lmsUrl ? { attend: lmsUrl } : {}) },
         };
       });
       sent++;

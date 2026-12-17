@@ -20,17 +20,8 @@ const ja = {
   /** 授業の出席の受付（開始 5 分前〜5 分後）が始まったとき */
   /** 例: 題名「出席受付中：2限 データベース」 */
   classTitle: (period: number, name: string) => `出席受付中：${period}限 ${name}`,
-  /** スマホ: 受付の終わりと教室だけ（例: 11:00 まで・353） */
-  classBody: (close: string, room: string | null) => `${close} まで${room ? `・${room}` : ""}`,
-  /** PC: 受付の時間・開始・教室（例: 受付 10:50〜11:00・10:55 開始・353） */
-  classBodyPc: (open: string, close: string, start: string, room: string | null) =>
-    `受付 ${open}〜${close}・${start} 開始${room ? `・${room}` : ""}`,
-  /** スマホのボタン */
-  attendPage: "出席ページ",
-  scanQr: "QR を読み取る",
-  /** PC のボタン */
-  attendFms: "FMS で出席",
-  attendLms: "LMS の出席ページ",
+  /** 本文: 授業の時間と教室（例: 10:55〜12:25・353）。スマホと PC で同じ */
+  classBody: (start: string, end: string, room: string | null) => `${start}〜${end}${room ? `・${room}` : ""}`,
   /** カレンダー */
   calTemp: "（臨時）",
   calExtra: "（補講）",
@@ -55,12 +46,7 @@ const en: ServerMessages = {
   open: "Open",
   close: "Close",
   classTitle: (period, name) => `Check in now: P${period} ${name}`,
-  classBody: (close, room) => `Until ${close}${room ? ` · ${room}` : ""}`,
-  classBodyPc: (open, close, start, room) => `Check-in ${open}–${close} · starts ${start}${room ? ` · ${room}` : ""}`,
-  attendPage: "Attendance page",
-  scanQr: "Scan QR",
-  attendFms: "Check in on FMS",
-  attendLms: "LMS attendance page",
+  classBody: (start, end, room) => `${start}–${end}${room ? ` · ${room}` : ""}`,
   calTemp: " (special)",
   calExtra: " (make-up)",
   calChange: " (changed)",
