@@ -67,7 +67,7 @@ describe('授業ごとの時刻と、出席の受付の時間', () => {
     expect(dueClasses(jst('2026-11-16T09:09:59'), [row(1, 1)])).toEqual([]);
     const due = dueClasses(jst('2026-11-16T09:10:00'), [row(1, 1), row(2, 3)]);
     expect(due.map((d) => d.row.id)).toEqual([1]);
-    expect(due[0]).toMatchObject({ startLabel: '9:15', openLabel: '9:10', closeLabel: '9:20' });
+    expect(due[0]).toMatchObject({ startLabel: '9:15', endLabel: '10:45', openLabel: '9:10', closeLabel: '9:20' });
     expect(dueClasses(jst('2026-11-16T09:19:00'), [row(1, 1)])).toHaveLength(1);
     expect(dueClasses(jst('2026-11-16T09:20:00'), [row(1, 1)])).toEqual([]);
   });

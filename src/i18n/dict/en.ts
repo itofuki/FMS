@@ -671,11 +671,7 @@ export const en: Dict = {
     testBody: 'Notifications are working.',
     classClass: 'Class',
     classTitle: (period: number, name: string) => `(Test) Check in now: P${period} ${name}`,
-    classBody: (room: string | null) => `The real one arrives 5 min before class${room ? ` · ${room}` : ''}`,
-    attendPage: 'Attendance page',
-    scanQr: 'Scan QR',
-    attendFms: 'Check in on FMS',
-    attendLms: 'LMS attendance page',
+    classBody: (start: string, end: string, room: string | null) => `${start}–${end}${room ? ` · ${room}` : ''}`,
   },
   rootMenus: {
     toggleFailed: (label: string, msg: string) => `Could not change visibility of ${label}: ${msg}`,

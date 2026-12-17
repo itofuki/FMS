@@ -11,11 +11,9 @@ describe('messages', () => {
   it('通知の文言を言語ごとに作る', () => {
     expect(messages('ja').classTitle(2, 'データベース')).toBe('出席受付中：2限 データベース');
     expect(messages('en').classTitle(2, 'Database')).toBe('Check in now: P2 Database');
-    expect(messages('ja').classBody('11:00', '353')).toBe('11:00 まで・353');
-    expect(messages('en').classBody('11:00', null)).toBe('Until 11:00');
-    // PC は受付の時間と開始も出す
-    expect(messages('ja').classBodyPc('10:50', '11:00', '10:55', '353')).toBe('受付 10:50〜11:00・10:55 開始・353');
-    expect(messages('en').classBodyPc('10:50', '11:00', '10:55', null)).toBe('Check-in 10:50–11:00 · starts 10:55');
+    // 本文は授業の時間と教室
+    expect(messages('ja').classBody('10:55', '12:25', '353')).toBe('10:55〜12:25・353');
+    expect(messages('en').classBody('10:55', '12:25', null)).toBe('10:55–12:25');
   });
 
   it('締切の通知: 題名は課題の名前、本文は締切の日時と残り時間', () => {
