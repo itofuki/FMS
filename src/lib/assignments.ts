@@ -48,6 +48,8 @@ export interface LmsEvent {
   url?: string;
   submissionStatus?: SubmissionStatus;
   attachments?: LmsAttachment[];
+  /** 締切のない活動（締切を決めていないアンケートなど）。start・end は受付が始まった日 */
+  noDeadline?: boolean;
 }
 
 export type SubjectCategoryType = 'class' | 'department' | 'course' | 'none';
@@ -66,6 +68,8 @@ export type UnifiedAssignment = {
   subjectCategoryType: SubjectCategoryType;
   submissionStatus?: SubmissionStatus;
   attachments?: LmsAttachment[];
+  /** 締切がない（deadline は受付が始まった日で、締切としては使わない） */
+  noDeadline?: boolean;
 };
 
 export type LmsStatus = { lms_uid: string; done: boolean };
@@ -157,20 +161,29 @@ export function mergeAssignments({
       subjectCategoryType: getSubjectCategoryType(matched),
       submissionStatus: event.submissionStatus,
       attachments: event.attachments,
+      ...(event.noDeadline ? { noDeadline: true } : {}),
     };
   });
 
   let combined = [...dbUnified, ...lmsUnified];
   if (officialOnly) combined = combined.filter((a) => a.classification === 'official');
 
+  // 締切のないものは、締切が過ぎて消えることがないので残す
   const cutoff = now.getTime() - DAY_MS;
-  combined = combined.filter((a) => new Date(a.deadline).getTime() >= cutoff);
+  combined = combined.filter((a) => a.noDeadline || new Date(a.deadline).getTime() >= cutoff);
 
-  return combined.sort((a, b) => {
-    if (a.done !== b.done) return a.done ? 1 : -1;
-    return new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
-  });
+  return combined.sort(compareAssignments);
 }
+
+/** 並び順：まだのもの → 完了。まだのものは締切が近い順で、締切のないものはその後ろ */
+export const compareAssignments = (
+  a: Pick<UnifiedAssignment, 'done' | 'deadline' | 'noDeadline'>,
+  b: Pick<UnifiedAssignment, 'done' | 'deadline' | 'noDeadline'>,
+) => {
+  if (a.done !== b.done) return a.done ? 1 : -1;
+  if (!!a.noDeadline !== !!b.noDeadline) return a.noDeadline ? 1 : -1;
+  return new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
+};
 
 export type DeadlineSyncItem = { uid: string; title: string; deadline: string; url: string | null };
 
@@ -181,7 +194,7 @@ export type DeadlineSyncItem = { uid: string; title: string; deadline: string; u
  */
 export function toDeadlineSyncItems(items: UnifiedAssignment[], now: Date = new Date()): DeadlineSyncItem[] {
   return items
-    .filter((a) => !a.done && new Date(a.deadline).getTime() > now.getTime())
+    .filter((a) => !a.done && !a.noDeadline && new Date(a.deadline).getTime() > now.getTime())
     .map((a) => ({
       uid: a.isLms ? String(a.id) : `db_${a.id}`,
       title: a.name.replace(/[「」]|の提出期限/g, ''),
@@ -191,21 +204,22 @@ export function toDeadlineSyncItems(items: UnifiedAssignment[], now: Date = new 
     .sort((a, b) => a.deadline.localeCompare(b.deadline) || a.uid.localeCompare(b.uid));
 }
 
-export type AssignmentGroupKey = 'overdue' | 'today' | 'week' | 'later' | 'done';
+export type AssignmentGroupKey = 'overdue' | 'today' | 'week' | 'later' | 'none' | 'done';
 
 /** まとまりの名前（言語ごとの辞書の deadline.groups） */
 export const assignmentGroupLabel = (key: AssignmentGroupKey, lang: Lang = 'ja') => dictOf(lang).deadline.groups[key];
 
 /**
  * 一覧を期限の近さで区切る（掲示板の小見出しのように、まとまりごとに見せるため）。
- * 並び順は overdue → today → week → later → done。空のグループは返さない。
+ * 並び順は overdue → today → week → later → none（締切なし）→ done。空のグループは返さない。
  * 各グループ内の順序は入力（mergeAssignments の並び）を保つ。
  */
 export function groupAssignments(items: UnifiedAssignment[], now: Date = new Date(), lang: Lang = 'ja') {
-  const order: AssignmentGroupKey[] = ['overdue', 'today', 'week', 'later', 'done'];
-  const buckets: Record<AssignmentGroupKey, UnifiedAssignment[]> = { overdue: [], today: [], week: [], later: [], done: [] };
+  const order: AssignmentGroupKey[] = ['overdue', 'today', 'week', 'later', 'none', 'done'];
+  const buckets: Record<AssignmentGroupKey, UnifiedAssignment[]> = { overdue: [], today: [], week: [], later: [], none: [], done: [] };
   for (const a of items) {
     if (a.done) { buckets.done.push(a); continue; }
+    if (a.noDeadline) { buckets.none.push(a); continue; }
     const remaining = new Date(a.deadline).getTime() - now.getTime();
     if (remaining < 0) buckets.overdue.push(a);
     else if (remaining <= DAY_MS) buckets.today.push(a);
@@ -229,10 +243,12 @@ const RANGE_DAYS = { day: 1, week: 7, month: 31 } as const;
  *   完了     : 完了した課題だけ
  *   期限切れ : 締切を過ぎた、まだの課題（完了したものは含めない）
  *   ○○以内  : いまから締切までの残りで決める（完了したものも含め、一覧では「完了」の区切りにたたんで出す）
+ *   締切のないものは「すべて」と「完了」にだけ入る
  */
-export function inDeadlineRange(a: { deadline: string; done: boolean }, range: DeadlineRange, now: number = Date.now()): boolean {
+export function inDeadlineRange(a: { deadline: string; done: boolean; noDeadline?: boolean }, range: DeadlineRange, now: number = Date.now()): boolean {
   if (range === 'all') return true;
   if (range === 'done') return a.done;
+  if (a.noDeadline) return false;
   const remaining = new Date(a.deadline).getTime() - now;
   if (range === 'overdue') return !a.done && remaining < 0;
   return remaining >= 0 && remaining <= RANGE_DAYS[range] * DAY_MS;

@@ -31,7 +31,7 @@ import { DEADLINE_RANGES, deadlineRangeLabel, inDeadlineRange, type DeadlineRang
 // 課題の提出の欄（開いたときだけ読み込む）
 const SubmitPanel = lazy(() => import('./SubmitPanel'));
 import {
-  getDeadlineStatus, mergeAssignments, groupAssignments, assignmentGroupLabel, type AssignmentGroupKey,
+  getDeadlineStatus, mergeAssignments, groupAssignments, assignmentGroupLabel, compareAssignments, type AssignmentGroupKey,
   type Assignment, type Subject, type LmsStatus, type UnifiedAssignment, type LmsEvent,
 } from '../lib/assignments';
 import { dictOf, formatDateTime as formatDateTimeIntl, formatMonthDayWeekday, useLang, useT, type Lang } from '../i18n';
@@ -107,11 +107,12 @@ const GROUP_STYLE: Record<AssignmentGroupKey, { bar: string }> = {
   today: { bar: 'bg-group-today' },
   week: { bar: 'bg-group-week' },
   later: { bar: 'bg-group-later' },
+  none: { bar: 'bg-fg-subtle' },
   done: { bar: 'bg-group-done' },
 };
 
 // 進み具合バーの並び（完了したものは除いて、まだの課題だけ）
-const SUMMARY_ORDER: AssignmentGroupKey[] = ['overdue', 'today', 'week', 'later'];
+const SUMMARY_ORDER: AssignmentGroupKey[] = ['overdue', 'today', 'week', 'later', 'none'];
 
 
 // 課題の絞り込みを覚えておく場所
@@ -530,11 +531,11 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
   const displayGroups = lingering.size === 0 ? groups : groupAssignments(
     unifiedAssignments
       .map(a => (lingering.has(String(a.id)) ? { ...a, done: false } : a))
-      .sort((a, b) => (a.done !== b.done ? (a.done ? 1 : -1) : new Date(a.deadline).getTime() - new Date(b.deadline).getTime())),
+      .sort(compareAssignments),
   );
   // 進み具合は絞り込みに合わせる（いま選んでいる締切の範囲に入る課題だけで数える）
   const groupCounts = Object.fromEntries(
-    (['overdue', 'today', 'week', 'later', 'done'] as AssignmentGroupKey[]).map(k => [
+    (['overdue', 'today', 'week', 'later', 'none', 'done'] as AssignmentGroupKey[]).map(k => [
       k, groups.find(g => g.key === k)?.items.filter(a => inDeadlineRange(a, deadlineFilter, nowTick)).length ?? 0,
     ]),
   ) as Record<AssignmentGroupKey, number>;
@@ -578,7 +579,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
     const hasAttachments = assignment.isLms && !!assignment.attachments?.length;
     // LMS の課題（ファイルで出すもの）なら、FMS から提出できる
     const submitCmid = assignment.isLms && !isAdminMode ? assignCmidFromUrl(assignment.url) : null;
-    const tag = isDone ? null : deadlineTag(assignment.deadline, lang);
+    const tag = isDone || assignment.noDeadline ? null : deadlineTag(assignment.deadline, lang);
     const titleClass = `text-base font-bold leading-snug break-words ${isDone ? 'text-fg-subtle line-through' : 'text-fg'}`;
 
     // 左の丸いチェック（ToDo の定番の形）。見た目は 24px、押せる範囲は 44px 四方
@@ -683,7 +684,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
             {assignment.submissionStatus === 'draft' && (
               <span className="text-xs px-1.5 rounded bg-accent-soft text-accent font-semibold">{tr.assignments.draft}</span>
             )}
-            <span className="text-fg-muted whitespace-nowrap">{tr.assignments.deadline(formatDateTime(assignment.deadline, lang))}</span>
+            <span className="text-fg-muted whitespace-nowrap">{assignment.noDeadline ? tr.assignments.noDeadline : tr.assignments.deadline(formatDateTime(assignment.deadline, lang))}</span>
             {/* 残り時間は 1 行目の右端に */}
             {tag && (
               <span className={`ml-auto inline-flex items-center gap-1 h-5 px-2 rounded-full border text-xs font-bold whitespace-nowrap ${tag.className}`}>
@@ -979,7 +980,7 @@ const Assignments: React.FC<AssignmentsProps> = ({ subject }) => {
         <>
           <AssignmentCalendar items={unifiedAssignments} selected={calendarDay} onSelect={setCalendarDay} />
           {(() => {
-            const dayItems = unifiedAssignments.filter(a => jstYmd(a.deadline) === calendarDay);
+            const dayItems = unifiedAssignments.filter(a => !a.noDeadline && jstYmd(a.deadline) === calendarDay);
             return (
               <section>
                 <h3 className="flex items-center gap-2 px-4 sm:px-5 py-3 border-b border-line text-base font-bold text-fg">
