@@ -190,3 +190,32 @@ describe('inDeadlineRange（締切での絞り込み）', () => {
     expect(inDeadlineRange(after(3), 'done', now)).toBe(false);
   });
 });
+
+describe('締切のない活動（締切を決めていないアンケートなど）', () => {
+  // 受付が始まったのは 40 日前（締切として見ると、とっくに過ぎている）
+  const survey = lmsEvent({ uid: 'cal_9', summary: 'アンケート', start: hoursFromNow(-40 * 24), end: hoursFromNow(-40 * 24), noDeadline: true });
+
+  it('受付開始が前でも消さず、締切のあるものの後ろに並べる', () => {
+    const result = mergeAssignments({ ...base, lmsEvents: [survey, lmsEvent({ uid: 'assign_1', end: hoursFromNow(200) })] });
+    expect(result.map((a) => a.id)).toEqual(['assign_1', 'cal_9']);
+    expect(result[1].noDeadline).toBe(true);
+  });
+
+  it('「締切なし」のまとまりに入れ、期限切れにしない', () => {
+    const items = mergeAssignments({ ...base, lmsEvents: [survey] });
+    expect(groupAssignments(items, NOW).map((g) => g.key)).toEqual(['none']);
+  });
+
+  it('締切の通知には入れない', () => {
+    const items = mergeAssignments({ ...base, lmsEvents: [{ ...survey, start: hoursFromNow(5), end: hoursFromNow(5) }] });
+    expect(toDeadlineSyncItems(items, NOW)).toEqual([]);
+  });
+
+  it('絞り込みでは「すべて」と「完了」にだけ入る', () => {
+    const a = { deadline: hoursFromNow(5), done: false, noDeadline: true };
+    expect(inDeadlineRange(a, 'all', NOW.getTime())).toBe(true);
+    expect(inDeadlineRange(a, 'day', NOW.getTime())).toBe(false);
+    expect(inDeadlineRange({ ...a, deadline: hoursFromNow(-5) }, 'overdue', NOW.getTime())).toBe(false);
+    expect(inDeadlineRange({ ...a, done: true }, 'done', NOW.getTime())).toBe(true);
+  });
+});

@@ -189,7 +189,7 @@ export default function CourseDetail({ course, assignments, onBack }: { course: 
             {pending.map((a) => (
               <li key={String(a.id)} className="px-4 sm:px-5 py-2.5">
                 <p className="text-[15px] font-medium text-fg">{a.name.replace(/の提出期限$/, '')}</p>
-                <p className="text-xs text-fg-muted">{t.course.deadline(formatDateTime(lang, a.deadline))}</p>
+                <p className="text-xs text-fg-muted">{a.noDeadline ? t.course.noDeadline : t.course.deadline(formatDateTime(lang, a.deadline))}</p>
               </li>
             ))}
           </ul>

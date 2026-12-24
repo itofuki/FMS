@@ -35,6 +35,7 @@ export default function AssignmentCalendar({ items, selected, onSelect }: {
   const byDay = useMemo(() => {
     const map = new Map<string, UnifiedAssignment[]>();
     for (const a of items) {
+      if (a.noDeadline) continue; // 締切のないものは日付に載せない
       const key = jstYmd(a.deadline);
       map.set(key, [...(map.get(key) ?? []), a]);
     }
