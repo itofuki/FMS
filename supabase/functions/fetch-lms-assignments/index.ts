@@ -1,5 +1,6 @@
 // supabase/functions/fetch-lms-assignments/index.ts
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { isQuestionnaireSubmitted, toLmsCalendarItems, type MoodleActionEvent } from "../_shared/lmsCalendar.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -97,14 +98,14 @@ serve(async (req) => {
     // 他モジュールの締切イベントは、Moodleカレンダー自体が使う汎用APIで拾う。
     // 締切のない活動は、受付が始まった日に載る。前に始まったものも拾えるよう、半年前から読む
     const calTimesortFrom = now - 180 * 24 * 60 * 60;
-    const calTimesortTo = now + 60 * 24 * 60 * 60;
+    // 締切のない活動か（同じ活動の締切がないか）を見分けるため、締切は先のほうまで読む
+    const calTimesortTo = now + 365 * 24 * 60 * 60;
 
     // 1 回に返るのは 50 件まで（Moodle の上限）。課題の締切もこの 50 件に入るので、
     // 課題が多いとアンケートなどがあふれて取れなくなる。最後のイベントの id から続きを読む。
     const CAL_PAGE = 50;
     const CAL_MAX_PAGES = 10;
-    // deno-lint-ignore no-explicit-any
-    const calEvents: any[] = [];
+    const calEvents: MoodleActionEvent[] = [];
     for (let page = 0; page < CAL_MAX_PAGES; page++) {
       const last = calEvents[calEvents.length - 1];
       const calData = await moodleAPI(token.value, "core_calendar_get_action_events_by_timesort", {
@@ -119,40 +120,33 @@ serve(async (req) => {
       if (got.length < CAL_PAGE) break;
     }
 
-    // 課題（assign）のイベントは Step 3 で扱っているので除く。
-    // 種類（eventtype）では分けない。"due" はフォーラムの締切にも使われるため。
-    // "open"（受付開始）が返ってくるのは、次の 2 つのとき。
-    //   - 受付の期間が短い（5 日以内）：開始と締切を 1 件にまとめ、長さ（timeduration）を付けている。
-    //     締切は「開始 ＋ 長さ」
-    //   - 締切がない（締切を決めていないアンケートなど）：長さは 0。「締切なし」として返す
-    // 答え終わると、Moodle はイベントを返さなくなる。
-    type RawCalEvent = {
-      id: number; name: string; description: string;
-      start: number; end: number; courseShortname: string; courseId: number | null; courseName: string; url: string;
-      noDeadline: boolean;
-    };
+    const calTargets = toLmsCalendarItems(calEvents, LMS_BASE);
 
-    const calTargets: RawCalEvent[] = calEvents
-      // deno-lint-ignore no-explicit-any
-      .filter((e: any) => e.modulename !== "assign" && e.timesort)
-      // deno-lint-ignore no-explicit-any
-      .map((e: any) => {
-        const isOpen = e.eventtype === "open";
-        const duration = Number(e.timeduration) || 0;
-        const start = isOpen ? (Number(e.timestart) || e.timesort) : e.timesort;
-        return {
-          id: e.id,
-          name: e.name,
-          description: e.description ?? "",
-          start,
-          end: isOpen && duration > 0 ? start + duration : e.timesort,
-          courseShortname: e.course?.shortname ?? "",
-          courseId: typeof e.course?.id === "number" ? e.course.id : null,
-          courseName: e.course?.fullname ?? "",
-          url: e.url || e.action?.url || `${LMS_BASE}/calendar/view.php?view=day&time=${e.timesort}`,
-          noDeadline: isOpen && duration <= 0,
-        };
+    // アンケートは、回答済みかを 1 件ずつ読む（カレンダーでは分からないため）。
+    // 回答済みと覚えているものは読まない（課題と同じく、10 分に 1 回の読み直しで確かめ直す）
+    const questionnaireCmids = [...new Set(
+      calTargets
+        .filter((e) => e.modulename === "questionnaire" && e.cmid != null && cachedStatuses[`cal_${e.id}`] !== "submitted")
+        .map((e) => `${e.cmid}:${e.courseId ?? 0}`),
+    )];
+    const submittedCmids = new Set<number>(
+      calTargets
+        .filter((e) => e.modulename === "questionnaire" && e.cmid != null && cachedStatuses[`cal_${e.id}`] === "submitted")
+        .map((e) => e.cmid as number),
+    );
+    await Promise.allSettled(questionnaireCmids.map(async (k) => {
+      const [cmid, courseId] = k.split(":");
+      const r = await moodleAPI(token.value, "tool_mobile_get_content", {
+        component: "mod_questionnaire",
+        method: "mobile_view_activity",
+        "args[0][name]": "cmid", "args[0][value]": cmid,
+        "args[1][name]": "courseid", "args[1][value]": courseId,
       });
+      if (r?.exception) return;
+      // deno-lint-ignore no-explicit-any
+      const html = (r?.templates ?? []).map((t: any) => t?.html ?? "").join(" ");
+      if (isQuestionnaireSubmitted(html)) submittedCmids.add(Number(cmid));
+    }));
 
     const calendarEvents = calTargets.map((e) => ({
       uid: `cal_${e.id}`,
@@ -163,7 +157,7 @@ serve(async (req) => {
       categoryCode: e.courseShortname,
       courseId: e.courseId,
       courseName: e.courseName,
-      submissionStatus: null as string | null,
+      submissionStatus: (e.cmid != null && submittedCmids.has(e.cmid) ? "submitted" : null) as string | null,
       url: e.url,
       attachments: [] as { filename: string; url: string }[],
       noDeadline: e.noDeadline,
